@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>용인 테니스장 빈자리 (모바일)</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/mobile.css" />
+    <link rel="stylesheet" href="/static/alerts_widget.css" />
+  </head>
+  <body>
+    <header class="m-header">
+      <div class="m-header-inner">
+        <a class="m-brand" href="/m">
+          <span class="m-brand-icon" aria-hidden="true">🎾</span>
+          <span class="m-brand-title">용인 테니스장 빈자리</span>
+        </a>
+        <div class="m-header-links">
+          <a class="m-top-pill" href="/">PC 보기</a>
+          <a
+            class="m-top-pill"
+            href="https://publicsports.yongin.go.kr"
+            target="_blank"
+            rel="noopener noreferrer"
+          >예약 ↗</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="m-shell">
+      <!-- Compact status bar -->
+      <section class="m-status-bar" aria-label="실시간 요약">
+        <div class="m-status-left">
+          <span class="m-live-dot" aria-hidden="true"></span>
+          <span class="m-open-count">빈자리 <strong id="mOpenCount">-</strong>건</span>
+          <span id="mSyncStamp" class="m-sync-stamp"></span>
+        </div>
+        <div class="m-status-right">
+          <button
+            type="button"
+            id="mOnlyOpenBtn"
+            class="m-only-open active"
+            aria-pressed="true"
+          >
+            ✓ 빈자리만
+          </button>
+          <button
+            type="button"
+            id="mRefreshBtn"
+            class="m-icon-btn"
+            aria-label="새로고침"
+            title="실시간 새로고침"
+          >
+            ↻
+          </button>
+        </div>
+      </section>
+
+      <!-- 3 Collapsible Filter Chips -->
+      <nav class="m-chip-row" aria-label="필터 선택">
+        <button type="button" id="mChipDate" class="m-filter-chip" aria-expanded="false">
+          <span id="mDateLabel" class="m-chip-label">날짜</span>
+          <span class="m-caret">▾</span>
+        </button>
+        <button type="button" id="mChipCourt" class="m-filter-chip" aria-expanded="false">
+          <span id="mCourtLabel" class="m-chip-label">코트</span>
+          <span class="m-caret">▾</span>
+        </button>
+        <button type="button" id="mChipHour" class="m-filter-chip" aria-expanded="false">
+          <span id="mHourLabel" class="m-chip-label">전 시간</span>
+          <span class="m-caret">▾</span>
+        </button>
+      </nav>
+
+      <!-- Browser Alert Manager -->
+      <div id="alertWidgetRoot"></div>
+
+      <!-- Date Sheet -->
+      <section id="mSheetDate" class="m-sheet hidden" aria-label="날짜 선택">
+        <div class="m-pill-row">
+          <button type="button" class="m-mini-pill" data-date-preset="default">내일~일요일</button>
+          <button type="button" class="m-mini-pill" id="mBtnWeekends" data-date-preset="weekends">주말만 (3주)</button>
+          <button type="button" class="m-mini-pill" data-date-preset="next7">향후 7일</button>
+        </div>
+
+        <div class="m-weekday-strip" role="group" aria-label="요일만 선택">
+          <span class="m-strip-label">요일</span>
+          <button type="button" class="m-wd-pill" data-wd="1">월</button>
+          <button type="button" class="m-wd-pill" data-wd="2">화</button>
+          <button type="button" class="m-wd-pill" data-wd="3">수</button>
+          <button type="button" class="m-wd-pill" data-wd="4">목</button>
+          <button type="button" class="m-wd-pill" data-wd="5">금</button>
+          <button type="button" class="m-wd-pill sat" data-wd="6">토</button>
+          <button type="button" class="m-wd-pill sun" data-wd="0">일</button>
+        </div>
+
+        <div class="m-cal-nav">
+          <button type="button" id="mPrevWeek" class="m-cal-nav-btn" aria-label="이전 주">‹</button>
+          <span id="mCalTitle" class="m-cal-title"></span>
+          <button type="button" id="mNextWeek" class="m-cal-nav-btn" aria-label="다음 주">›</button>
+        </div>
+
+        <div class="m-cal-weekdays" aria-hidden="true">
+          <span>월</span><span>화</span><span>수</span><span>목</span><span>금</span>
+          <span class="sat">토</span><span class="sun">일</span>
+        </div>
+        <div id="mCalGrid" class="m-cal-grid"></div>
+
+        <div class="m-sheet-footer">
+          <button type="button" class="m-done-btn" data-close-sheet>완료</button>
+        </div>
+      </section>
+
+      <!-- Court Sheet -->
+      <section id="mSheetCourt" class="m-sheet hidden" aria-label="코트 선택">
+        <div id="mDistrictRow" class="m-pill-row"></div>
+        <input
+          id="mCourtSearch"
+          type="search"
+          class="m-search-input"
+          placeholder="테니스장·코트 검색 (예: 성복, 수지, 남산)"
+          autocomplete="off"
+        />
+        <div class="m-bulk-row">
+          <button type="button" id="mSelectVisible" class="m-text-btn">목록 전체 선택</button>
+          <span class="m-dot-sep">·</span>
+          <button type="button" id="mResetCourts" class="m-text-btn">기본(성복)</button>
+          <span class="m-dot-sep">·</span>
+          <button type="button" id="mClearCourts" class="m-text-btn">해제</button>
+        </div>
+        <div id="mVenueList" class="m-venue-scroll"></div>
+        <div class="m-sheet-footer">
+          <button type="button" id="mCourtDoneBtn" class="m-done-btn" data-close-sheet>완료</button>
+        </div>
+      </section>
+
+      <!-- Hour Sheet -->
+      <section id="mSheetHour" class="m-sheet hidden" aria-label="시간대 선택">
+        <div class="m-pill-row">
+          <button type="button" class="m-mini-pill" data-hour-preset="all">전 시간</button>
+          <button type="button" class="m-mini-pill" data-hour-preset="morning">새벽·아침</button>
+          <button type="button" class="m-mini-pill" data-hour-preset="day">오전·낮</button>
+          <button type="button" class="m-mini-pill" data-hour-preset="evening">야간</button>
+        </div>
+        <div id="mHourGrid" class="m-hour-grid"></div>
+        <div class="m-sheet-footer">
+          <button type="button" class="m-done-btn" data-close-sheet>완료</button>
+        </div>
+      </section>
+
+      <!-- Loading & Error -->
+      <div id="mLoading" class="m-loading hidden" role="status">
+        실시간 빈자리 조회 중…
+      </div>
+      <div id="mError" class="m-error hidden" role="alert"></div>
+
+      <!-- Feed -->
+      <div id="mFeed" class="m-feed"></div>
+    </main>
+
+    <script src="/static/mobile.js" defer></script>
+    <script src="/static/alerts_widget.js" defer></script>
+  </body>
+</html>

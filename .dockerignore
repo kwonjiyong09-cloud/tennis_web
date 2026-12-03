@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+test_*.py
+data/
+alerts_state.json
+courts_custom.json
+.git/
+.github/
+.gitignore
+.dockerignore
+README.md
+deploy.sh
+.DS_Store
+.env

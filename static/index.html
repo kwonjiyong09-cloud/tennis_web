@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>용인 테니스장 빈자리 모아보기</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500&family=Google+Sans+Flex:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400..500,0..1,0&icon_names=add,calendar_month,check,check_circle,close,delete,error_outline,expand_more,grid_view,info,location_on,open_in_new,refresh,schedule,search,sports_tennis,sync,tune,view_list,warning"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/alerts_widget.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-badge" aria-hidden="true">
+            <span class="material-symbols-outlined">sports_tennis</span>
+          </div>
+          <div>
+            <h1>용인 테니스장 빈자리 모아보기</h1>
+            <p class="brand-sub">
+              용인시 공공체육시설 예약시스템(publicsports.yongin.go.kr) 실시간 직접 조회
+            </p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <div id="discoveryPill" class="discovery-pill" role="status">
+            <span class="material-symbols-outlined pill-icon">sync</span>
+            <span id="discoveryText">코트 목록 불러오는 중…</span>
+          </div>
+
+          <div class="month-mode-group" title="용인시 예약 목록 조회 기준(checkSearchMonthNow)">
+            <button
+              type="button"
+              id="btnMonthDefault"
+              class="mode-btn active"
+              data-month-now="false"
+            >
+              일반 목록
+            </button>
+            <button
+              type="button"
+              id="btnMonthCurrent"
+              class="mode-btn"
+              data-month-now="true"
+            >
+              당월 목록
+            </button>
+          </div>
+
+          <a href="/m" class="btn btn-tonal" style="text-decoration: none">
+            <span>모바일</span>
+          </a>
+
+          <button type="button" id="btnRediscover" class="btn btn-tonal">
+            <span class="material-symbols-outlined">sync</span>
+            <span>전체 코트 수집</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-grid">
+      <!-- Filter Sidebar -->
+      <aside class="filter-panel" aria-label="조회 조건 설정">
+        <!-- 1. Dates -->
+        <section class="filter-card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="material-symbols-outlined">calendar_month</span>
+              <h2>날짜 다중 선택</h2>
+            </div>
+            <span id="selectedDateCount" class="count-chip">0일</span>
+          </div>
+
+          <div class="preset-row">
+            <button type="button" class="chip-btn" data-date-preset="tomorrowToSunday">내일~일요일</button>
+            <button type="button" class="chip-btn" data-date-preset="weekendsOnly">주말만 (3주)</button>
+            <button type="button" class="chip-btn" data-date-preset="weekend">이번 주말</button>
+            <button type="button" class="chip-btn" data-date-preset="weekdays5">평일 5일</button>
+            <button type="button" class="chip-btn" data-date-preset="next7">향후 7일</button>
+            <button type="button" class="chip-btn chip-ghost" data-date-preset="clear">해제</button>
+          </div>
+
+          <div class="weekday-filter-row" role="group" aria-label="특정 요일만 선택">
+            <span class="weekday-filter-label">요일만</span>
+            <div class="weekday-filter-chips">
+              <button type="button" class="weekday-pill" data-weekday="1">월</button>
+              <button type="button" class="weekday-pill" data-weekday="2">화</button>
+              <button type="button" class="weekday-pill" data-weekday="3">수</button>
+              <button type="button" class="weekday-pill" data-weekday="4">목</button>
+              <button type="button" class="weekday-pill" data-weekday="5">금</button>
+              <button type="button" class="weekday-pill is-sat" data-weekday="6">토</button>
+              <button type="button" class="weekday-pill is-sun" data-weekday="0">일</button>
+            </div>
+          </div>
+
+          <div class="calendar-weekdays" aria-hidden="true">
+            <span class="sun">일</span>
+            <span>월</span>
+            <span>화</span>
+            <span>수</span>
+            <span>목</span>
+            <span>금</span>
+            <span class="sat">토</span>
+          </div>
+          <div id="calendarGrid" class="calendar-grid" role="group" aria-label="날짜 선택 달력"></div>
+
+          <div class="custom-date-row">
+            <label for="customDateInput" class="sr-only">특정 날짜 추가</label>
+            <input id="customDateInput" type="date" class="text-input compact" />
+            <button type="button" id="btnAddCustomDate" class="btn btn-outline compact">
+              <span class="material-symbols-outlined">add</span>
+              <span>날짜 추가</span>
+            </button>
+          </div>
+          <div id="extraDatePills" class="extra-date-pills"></div>
+        </section>
+
+        <!-- 2. Venues & Courts -->
+        <section class="filter-card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="material-symbols-outlined">location_on</span>
+              <h2>테니스장 · 코트 선택</h2>
+            </div>
+            <span id="selectedCourtCount" class="count-chip">0개</span>
+          </div>
+
+          <div id="districtTabs" class="district-tabs" role="tablist" aria-label="자치구 필터"></div>
+
+          <div class="search-box">
+            <span class="material-symbols-outlined">search</span>
+            <input
+              id="courtSearchInput"
+              type="search"
+              placeholder="테니스장 또는 코트 이름 검색 (예: 성복, 수지, 5코트)"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="bulk-row">
+            <button type="button" id="btnSelectVisibleCourts" class="link-btn">보이는 코트 전체 선택</button>
+            <span class="sep">·</span>
+            <button type="button" id="btnClearCourts" class="link-btn">선택 해제</button>
+          </div>
+
+          <div id="venueList" class="venue-list"></div>
+
+          <details class="custom-court-details">
+            <summary>
+              <span class="material-symbols-outlined">add</span>
+              <span>코트 URL 또는 resveId 직접 추가</span>
+            </summary>
+            <form id="customCourtForm" class="custom-court-form">
+              <input
+                id="customUrlInput"
+                type="text"
+                class="text-input"
+                placeholder="예약 페이지 URL 또는 숫자 resveId (예: 15156)"
+                required
+              />
+              <div class="two-col">
+                <input
+                  id="customVenueInput"
+                  type="text"
+                  class="text-input"
+                  placeholder="테니스장 이름 (선택)"
+                />
+                <input
+                  id="customCourtInput"
+                  type="text"
+                  class="text-input"
+                  placeholder="코트명 (예: 5코트)"
+                />
+              </div>
+              <div class="two-col">
+                <select id="customDistrictInput" class="text-input">
+                  <option value="">자치구 자동 추정</option>
+                  <option value="수지구">수지구</option>
+                  <option value="기흥구">기흥구</option>
+                  <option value="처인구">처인구</option>
+                </select>
+                <button type="submit" class="btn btn-tonal">코트 추가</button>
+              </div>
+              <p id="customCourtMsg" class="form-msg" aria-live="polite"></p>
+            </form>
+          </details>
+        </section>
+
+        <!-- 3. Time Slots -->
+        <section class="filter-card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="material-symbols-outlined">schedule</span>
+              <h2>시간대 필터 (2시간 단위)</h2>
+            </div>
+            <span id="selectedHourCount" class="count-chip">전체</span>
+          </div>
+
+          <p id="hourHintText" class="helper-text">
+            선택한 코트의 실제 운영 시작 시간만 표시합니다.
+          </p>
+
+          <div class="preset-row">
+            <button type="button" class="chip-btn" data-hour-preset="all">전체</button>
+            <button type="button" class="chip-btn" data-hour-preset="morning">새벽·아침</button>
+            <button type="button" class="chip-btn" data-hour-preset="day">오전·낮</button>
+            <button type="button" class="chip-btn" data-hour-preset="evening">오후·야간</button>
+            <button type="button" class="chip-btn" data-hour-preset="even">짝수시</button>
+            <button type="button" class="chip-btn" data-hour-preset="odd">홀수시</button>
+          </div>
+
+          <div id="hourGrid" class="hour-grid" role="group" aria-label="시작 시간 선택"></div>
+        </section>
+
+        <!-- 4. Submit / Options -->
+        <section class="filter-card sticky-cta-card">
+          <label class="toggle-row">
+            <input id="chkOnlyAvailable" type="checkbox" />
+            <span>예약 가능 시간만 보기</span>
+          </label>
+          <p id="pairEstimateText" class="helper-text">조회 조합: 0건</p>
+          <div class="cta-row">
+            <button type="button" id="btnSearch" class="btn btn-primary">
+              <span class="material-symbols-outlined">search</span>
+              <span>실시간 빈자리 조회</span>
+            </button>
+            <button
+              type="button"
+              id="btnForceRefresh"
+              class="btn btn-outline icon-only"
+              title="캐시 무시하고 즉시 새로고침"
+              aria-label="캐시 무시하고 즉시 새로고침"
+            >
+              <span class="material-symbols-outlined">refresh</span>
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Results Area -->
+      <section class="results-panel" aria-label="조회 결과">
+        <!-- KPI & View Switcher -->
+        <div class="results-toolbar">
+          <div class="kpi-strip">
+            <div class="kpi-card kpi-accent">
+              <span class="kpi-label">예약 가능 빈자리</span>
+              <strong id="kpiAvailable" class="kpi-value">-</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">조회 날짜 · 코트</span>
+              <strong id="kpiScope" class="kpi-value">-</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">마지막 조회</span>
+              <strong id="kpiFetchedAt" class="kpi-value mono">-</strong>
+            </div>
+          </div>
+
+          <div class="view-controls">
+            <div class="segmented" role="tablist" aria-label="결과 보기 방식">
+              <button type="button" id="btnViewMatrix" class="seg-btn active" role="tab" aria-selected="true">
+                <span class="material-symbols-outlined">grid_view</span>
+                <span>매트릭스</span>
+              </button>
+              <button type="button" id="btnViewList" class="seg-btn" role="tab" aria-selected="false">
+                <span class="material-symbols-outlined">view_list</span>
+                <span>빈자리 목록</span>
+              </button>
+            </div>
+
+            <div id="matrixGranularity" class="segmented secondary">
+              <button type="button" id="btnModeCourt" class="seg-btn active">코트별</button>
+              <button type="button" id="btnModeVenue" class="seg-btn">테니스장 요약</button>
+            </div>
+
+            <div id="listSortControls" class="segmented secondary hidden">
+              <button type="button" id="btnSortTime" class="seg-btn active">날짜·시간순</button>
+              <button type="button" id="btnSortVenue" class="seg-btn">테니스장별</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Browser Alert Manager -->
+        <div id="alertWidgetRoot"></div>
+
+        <!-- Status / Error Banners -->
+        <div id="discoveryErrorBanner" class="alert-banner warning hidden" role="alert"></div>
+        <div id="queryErrorBanner" class="alert-banner error hidden" role="alert"></div>
+
+        <!-- Loading Indicator -->
+        <div id="loadingBar" class="loading-banner hidden" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="loadingText">용인시 공공체육시설 서버에서 실시간 잔여 시간을 조회하고 있습니다…</span>
+        </div>
+
+        <!-- Selected Slot Quick Action Drawer -->
+        <div id="slotDetailBar" class="slot-detail-bar hidden" aria-live="polite"></div>
+
+        <!-- Dynamic Results Root -->
+        <div id="resultsRoot" class="results-root"></div>
+      </section>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+    <script src="/static/alerts_widget.js" defer></script>
+  </body>
+</html>

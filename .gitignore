@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+alerts_state.json
+courts_custom.json
+.DS_Store
+.env
+.venv/
+venv/

@@ -4,6 +4,7 @@ test_*.py
 data/
 alerts_state.json
 courts_custom.json
+feedback_log.jsonl
 .git/
 .github/
 .gitignore

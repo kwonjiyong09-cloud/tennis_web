@@ -4,6 +4,7 @@ __pycache__/
 data/
 alerts_state.json
 courts_custom.json
+feedback_log.jsonl
 .DS_Store
 .env
 .venv/

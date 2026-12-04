@@ -33,6 +33,7 @@ python3 server.py
 | `YONGIN_CACHE_TTL` | `--cache-ttl` | `45` | `(날짜, 코트)`별 캐시 유지 시간(초) |
 | `YONGIN_ALERT_POLL_INTERVAL` | `--alert-poll-interval` | `600` | UI 표시용 알림 확인 주기(초, 기본 10분) |
 | `YONGIN_SCHEDULER_TOKEN` | `--scheduler-token` | _(비어 있음)_ | 설정 시 `POST /check-alerts`에 `X-Scheduler-Token` 또는 `Authorization: Bearer` 필수 |
+| `YONGIN_FEEDBACK_WEBHOOK_URL` | `--feedback-webhook-url` | _(비어 있음)_ | 설정 시 사용자 피드백(`POST /api/feedback`)을 Discord 또는 Slack 웹훅으로 실시간 전달 |
 | `YONGIN_DATA_DIR` | `--data-dir` | 앱 경로 (`/app/data` in Docker) | 런타임 상태 파일 저장 디렉터리 |
 | `YONGIN_NO_AUTO_DISCOVER` | `--no-auto-discover` | `false` | 시작 시 전체 코트 자동 수집 건너뛰기 |
 
@@ -116,7 +117,21 @@ gcloud scheduler jobs create http yongin-tennis-alert-midnight \
 
 ---
 
-## 4. 단위 테스트
+## 4. 사용자 피드백 확인하기 (`POST /api/feedback`)
+
+PC(`/`) 상단 **의견 보내기** 및 모바일(`/m`) 상단 **의견** 버튼을 통해 접수된 피드백은 Cloud Run이 `0`으로 축소되어도 유실되지 않도록 **Google Cloud Logging**에 구조화 JSON(`jsonPayload.type="user_feedback"`)으로 자동 저장됩니다.
+
+1. **Google Cloud Console → Logging → 로그 탐색기(Logs Explorer)** 이동
+2. 아래 쿼리로 필터링:
+   ```text
+   resource.type="cloud_run_revision"
+   jsonPayload.type="user_feedback"
+   ```
+3. *(선택)* 실시간 알림을 받으려면 Cloud Run 서비스 환경 변수에 **`YONGIN_FEEDBACK_WEBHOOK_URL`**(Discord 또는 Slack 웹훅 URL)을 추가하면 새 피드백이 접수될 때마다 즉시 메시지를 받을 수 있습니다.
+
+---
+
+## 5. 단위 테스트
 
 ```bash
 python3 -m unittest discover -p 'test_*.py' -v

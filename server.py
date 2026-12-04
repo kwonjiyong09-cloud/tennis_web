@@ -24,8 +24,12 @@ import pathlib
 import signal
 import sys
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
+from urllib import error as urllib_error
 from urllib import parse as urllib_parse
+from urllib import request as urllib_request
+import uuid
 
 from alert_manager import DEFAULT_POLL_INTERVAL_SECONDS, StandaloneAlertMonitor
 from yongin_client import CourtEntry, KST, YonginDirectClient
@@ -33,6 +37,66 @@ from yongin_client import CourtEntry, KST, YonginDirectClient
 APP_DIR = pathlib.Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
 MAX_QUERY_PAIRS = 180
+FEEDBACK_CATEGORIES: dict[str, str] = {
+    "bug": "버그 제보",
+    "court": "코트 추가/수정",
+    "feature": "기능 제안",
+    "other": "기타",
+}
+FEEDBACK_MIN_LENGTH = 3
+FEEDBACK_MAX_LENGTH = 1000
+FEEDBACK_RATE_LIMIT_MAX = 5
+FEEDBACK_RATE_LIMIT_WINDOW_SECONDS = 600.0
+
+
+def build_feedback_webhook_payload(
+    webhook_url: str, entry: dict[str, Any]
+) -> dict[str, str]:
+  """Builds a Discord- or Slack-compatible JSON payload for feedback alerts."""
+  contact = entry.get("contact") or "미입력"
+  page = entry.get("page") or "/"
+  text = (
+      f"🎾 [용인 테니스장 피드백] {entry['categoryLabel']}\n"
+      f"• 내용: {entry['message']}\n"
+      f"• 연락처: {contact}\n"
+      f"• 경로: {page} | ID: {entry['feedbackId']} | {entry['submittedAtIso']}"
+  )
+  lower_url = webhook_url.lower()
+  if "discord.com/api/webhooks" in lower_url or "discordapp.com/api/webhooks" in lower_url:
+    return {"content": text[:1950]}
+  return {"text": text[:3900]}
+
+
+def send_feedback_webhook(
+    webhook_url: str,
+    entry: dict[str, Any],
+    *,
+    timeout: float = 4.0,
+) -> bool:
+  """Forwards feedback to an optional Discord/Slack webhook (best-effort)."""
+  payload = build_feedback_webhook_payload(webhook_url, entry)
+  body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+  req = urllib_request.Request(
+      webhook_url,
+      data=body,
+      method="POST",
+      headers={
+          "Content-Type": "application/json; charset=utf-8",
+          "User-Agent": "yongin-tennis-feedback/1.0",
+      },
+  )
+  try:
+    with urllib_request.urlopen(req, timeout=timeout) as resp:
+      return 200 <= getattr(resp, "status", 200) < 300
+  except (urllib_error.URLError, TimeoutError, OSError) as exc:
+    warn_log = {
+        "severity": "WARNING",
+        "type": "user_feedback_webhook_error",
+        "feedbackId": entry.get("feedbackId", ""),
+        "error": str(exc),
+    }
+    print(json.dumps(warn_log, ensure_ascii=False), flush=True)
+    return False
 
 
 def group_courts_by_venue(courts: list[CourtEntry]) -> list[dict[str, Any]]:
@@ -89,12 +153,48 @@ class YonginHTTPServer(ThreadingHTTPServer):
       static_dir: pathlib.Path = STATIC_DIR,
       alert_monitor: StandaloneAlertMonitor | None = None,
       scheduler_token: str = "",
+      feedback_webhook_url: str = "",
+      feedback_log_path: pathlib.Path | None = None,
+      feedback_sender: Callable[[str, dict[str, Any]], bool] | None = None,
   ) -> None:
     self.client = client
     self.alert_monitor = alert_monitor or StandaloneAlertMonitor(client)
     self.static_dir = static_dir.resolve()
     self.scheduler_token = scheduler_token.strip()
+    self.feedback_webhook_url = feedback_webhook_url.strip()
+    self.feedback_log_path = feedback_log_path
+    self.feedback_sender = feedback_sender or send_feedback_webhook
+    self._feedback_lock = threading.Lock()
+    self._feedback_hits: dict[str, list[float]] = defaultdict(list)
     super().__init__(server_address, YonginRequestHandler)
+
+  def allow_feedback_from(self, client_ip: str) -> bool:
+    now = time.monotonic()
+    cutoff = now - FEEDBACK_RATE_LIMIT_WINDOW_SECONDS
+    with self._feedback_lock:
+      recent = [ts for ts in self._feedback_hits.get(client_ip, []) if ts > cutoff]
+      if len(recent) >= FEEDBACK_RATE_LIMIT_MAX:
+        self._feedback_hits[client_ip] = recent
+        return False
+      recent.append(now)
+      self._feedback_hits[client_ip] = recent
+      return True
+
+  def record_feedback(self, entry: dict[str, Any]) -> bool:
+    # Structured JSON log on stdout is automatically parsed by Google Cloud Logging
+    # into jsonPayload (filter: jsonPayload.type="user_feedback").
+    print(json.dumps(entry, ensure_ascii=False), flush=True)
+    if self.feedback_log_path is not None:
+      try:
+        self.feedback_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._feedback_lock:
+          with self.feedback_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+      except OSError:
+        pass
+    if self.feedback_webhook_url:
+      return bool(self.feedback_sender(self.feedback_webhook_url, entry))
+    return False
 
 
 class YonginRequestHandler(BaseHTTPRequestHandler):
@@ -269,6 +369,8 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
         "/mobile.js",
         "/alerts_widget.css",
         "/alerts_widget.js",
+        "/feedback_widget.css",
+        "/feedback_widget.js",
     ):
       self._serve_static(
           "index.html" if path == "/" else path, head_only=head_only
@@ -428,6 +530,68 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       self._send_json(payload)
       return
 
+    if path == "/api/feedback":
+      # Honeypot field for simple spam-bot filtering.
+      if str(body.get("website") or "").strip():
+        self._send_json(
+            {"status": "ok", "feedbackId": uuid.uuid4().hex[:10]},
+            status=HTTPStatus.CREATED,
+        )
+        return
+
+      raw_message = str(body.get("message") or "").strip()
+      if len(raw_message) < FEEDBACK_MIN_LENGTH:
+        self._send_error_json(
+            f"의견 내용을 {FEEDBACK_MIN_LENGTH}자 이상 입력해 주세요.",
+            HTTPStatus.BAD_REQUEST,
+        )
+        return
+      if len(raw_message) > FEEDBACK_MAX_LENGTH:
+        self._send_error_json(
+            f"의견 내용은 최대 {FEEDBACK_MAX_LENGTH}자까지 입력할 수 있습니다.",
+            HTTPStatus.BAD_REQUEST,
+        )
+        return
+
+      raw_category = str(body.get("category") or "other").strip().lower()
+      category = raw_category if raw_category in FEEDBACK_CATEGORIES else "other"
+      contact = str(body.get("contact") or "").strip()[:120]
+      page = str(body.get("page") or "/").strip()[:64] or "/"
+
+      forwarded_for = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+      client_ip = forwarded_for or (self.client_address[0] if self.client_address else "unknown")
+      if not self.server.allow_feedback_from(client_ip):
+        self._send_error_json(
+            "짧은 시간에 너무 많은 의견이 접수되었습니다. 잠시 후 다시 시도해 주세요.",
+            HTTPStatus.TOO_MANY_REQUESTS,
+        )
+        return
+
+      feedback_id = uuid.uuid4().hex[:10]
+      submitted_at_iso = datetime.datetime.now(tz=KST).isoformat(timespec="seconds")
+      log_entry = {
+          "severity": "INFO",
+          "type": "user_feedback",
+          "feedbackId": feedback_id,
+          "category": category,
+          "categoryLabel": FEEDBACK_CATEGORIES[category],
+          "message": raw_message,
+          "contact": contact,
+          "page": page,
+          "submittedAtIso": submitted_at_iso,
+          "userAgent": (self.headers.get("User-Agent") or "")[:200],
+      }
+      self.server.record_feedback(log_entry)
+      self._send_json(
+          {
+              "status": "ok",
+              "feedbackId": feedback_id,
+              "submittedAtIso": submitted_at_iso,
+          },
+          status=HTTPStatus.CREATED,
+      )
+      return
+
     self._send_error_json("Not found", HTTPStatus.NOT_FOUND)
 
   def do_DELETE(self) -> None:  # pylint: disable=invalid-name
@@ -473,12 +637,18 @@ def create_server(
     port: int = 8080,
     alert_monitor: StandaloneAlertMonitor | None = None,
     scheduler_token: str = "",
+    feedback_webhook_url: str = "",
+    feedback_log_path: pathlib.Path | None = None,
+    feedback_sender: Callable[[str, dict[str, Any]], bool] | None = None,
 ) -> YonginHTTPServer:
   return YonginHTTPServer(
       (host, port),
       client,
       alert_monitor=alert_monitor,
       scheduler_token=scheduler_token,
+      feedback_webhook_url=feedback_webhook_url,
+      feedback_log_path=feedback_log_path,
+      feedback_sender=feedback_sender,
   )
 
 
@@ -536,6 +706,14 @@ def main(argv: list[str] | None = None) -> int:
       help=(
           "Optional shared secret required by POST /check-alerts "
           "(via X-Scheduler-Token or Authorization: Bearer)"
+      ),
+  )
+  parser.add_argument(
+      "--feedback-webhook-url",
+      default=os.environ.get("YONGIN_FEEDBACK_WEBHOOK_URL", ""),
+      help=(
+          "Optional Discord or Slack webhook URL to forward user feedback "
+          "(default: $YONGIN_FEEDBACK_WEBHOOK_URL)"
       ),
   )
   parser.add_argument(
@@ -602,6 +780,8 @@ def main(argv: list[str] | None = None) -> int:
       port=args.port,
       alert_monitor=alert_monitor,
       scheduler_token=args.scheduler_token,
+      feedback_webhook_url=args.feedback_webhook_url,
+      feedback_log_path=data_dir / "feedback_log.jsonl",
   )
 
   shutdown_started = threading.Event()

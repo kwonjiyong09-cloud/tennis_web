@@ -84,9 +84,12 @@ body {
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--text);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .m-shell {

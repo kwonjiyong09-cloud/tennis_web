@@ -490,11 +490,17 @@ class StandaloneServerTest(unittest.TestCase):
         self._client,
         clock=lambda: self._clock_ts[0],
     )
+    self._feedback_log_path = pathlib.Path(self._tmpdir.name) / "feedback.jsonl"
+    self._webhook_calls: list[tuple[str, dict]] = []
     self._httpd = server.create_server(
         self._client,
         host="127.0.0.1",
         port=0,
         alert_monitor=self._alert_monitor,
+        feedback_log_path=self._feedback_log_path,
+        feedback_sender=lambda url, entry: (
+            self._webhook_calls.append((url, entry)) or True
+        ),
     )
     self._port = self._httpd.server_address[1]
     self._thread = threading.Thread(
@@ -531,10 +537,22 @@ class StandaloneServerTest(unittest.TestCase):
     status, html = self._req("/")
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 모아보기", html)
+    self.assertIn("data-open-feedback", html)
+    self.assertIn("/static/feedback_widget.js", html)
 
     status, mobile_html = self._req("/m")
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 (모바일)", mobile_html)
+    self.assertIn("data-open-feedback", mobile_html)
+    self.assertIn("/static/feedback_widget.js", mobile_html)
+
+    status, fb_js = self._req("/static/feedback_widget.js")
+    self.assertEqual(status, 200)
+    self.assertIn("/api/feedback", fb_js)
+
+    status, fb_css = self._req("/static/feedback_widget.css")
+    self.assertEqual(status, 200)
+    self.assertIn(".fb-modal", fb_css)
 
     status, mobile_css = self._req("/static/mobile.css")
     self.assertEqual(status, 200)
@@ -799,6 +817,96 @@ class StandaloneServerTest(unittest.TestCase):
         extra_headers={"Authorization": "Bearer secret-cron-token"},
     )
     self.assertEqual(status, 200)
+
+  def test_feedback_endpoint_logging_webhook_honeypot_and_rate_limit(self):
+    # Validation: too short / too long rejected with 400.
+    status, _ = self._req(
+        "/api/feedback",
+        method="POST",
+        payload={"category": "bug", "message": "hi"},
+    )
+    self.assertEqual(status, 400)
+    status, _ = self._req(
+        "/api/feedback",
+        method="POST",
+        payload={"category": "bug", "message": "x" * 1001},
+    )
+    self.assertEqual(status, 400)
+
+    # Honeypot silently accepts without logging or triggering webhook.
+    self._httpd.feedback_webhook_url = "https://discord.com/api/webhooks/123/abc"
+    status, _ = self._req(
+        "/api/feedback",
+        method="POST",
+        payload={
+            "category": "bug",
+            "message": "spam bot message",
+            "website": "https://spam.example",
+        },
+    )
+    self.assertEqual(status, 201)
+    self.assertFalse(self._feedback_log_path.exists())
+    self.assertEqual(self._webhook_calls, [])
+
+    # Valid feedback logs structured Cloud Logging JSON and forwards webhook.
+    status, body = self._req(
+        "/api/feedback",
+        method="POST",
+        payload={
+            "category": "court",
+            "message": "성복배수지 코트 정보 잘 보고 있습니다!",
+            "contact": "player@example.com",
+            "page": "/m",
+        },
+        extra_headers={"X-Forwarded-For": "203.0.113.10"},
+    )
+    self.assertEqual(status, 201)
+    created = json.loads(body)
+    self.assertEqual(created["status"], "ok")
+    self.assertTrue(created["feedbackId"])
+
+    lines = self._feedback_log_path.read_text(encoding="utf-8").strip().splitlines()
+    self.assertEqual(len(lines), 1)
+    logged = json.loads(lines[0])
+    self.assertEqual(logged["severity"], "INFO")
+    self.assertEqual(logged["type"], "user_feedback")
+    self.assertEqual(logged["category"], "court")
+    self.assertEqual(logged["categoryLabel"], "코트 추가/수정")
+    self.assertEqual(logged["contact"], "player@example.com")
+    self.assertEqual(logged["page"], "/m")
+
+    self.assertEqual(len(self._webhook_calls), 1)
+    self.assertEqual(
+        self._webhook_calls[0][0], "https://discord.com/api/webhooks/123/abc"
+    )
+
+    # Verify Discord vs Slack payload formatting.
+    discord_payload = server.build_feedback_webhook_payload(
+        "https://discord.com/api/webhooks/123/abc", logged
+    )
+    self.assertIn("content", discord_payload)
+    slack_payload = server.build_feedback_webhook_payload(
+        "https://hooks.slack.com/services/T00/B00/XXX", logged
+    )
+    self.assertIn("text", slack_payload)
+
+    # Rate limit: 5 total allowed per IP in window, 6th returns 429.
+    for idx in range(4):
+      status, _ = self._req(
+          "/api/feedback",
+          method="POST",
+          payload={"category": "feature", "message": f"의견 테스트 {idx + 2}"},
+          extra_headers={"X-Forwarded-For": "203.0.113.10"},
+      )
+      self.assertEqual(status, 201)
+
+    status, _ = self._req(
+        "/api/feedback",
+        method="POST",
+        payload={"category": "feature", "message": "6번째 요청은 제한되어야 함"},
+        extra_headers={"X-Forwarded-For": "203.0.113.10"},
+    )
+    self.assertEqual(status, 429)
 
 
 if __name__ == "__main__":

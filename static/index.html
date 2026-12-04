@@ -17,6 +17,7 @@
     />
     <link rel="stylesheet" href="/static/styles.css" />
     <link rel="stylesheet" href="/static/alerts_widget.css" />
+    <link rel="stylesheet" href="/static/feedback_widget.css" />
   </head>
   <body>
     <header class="app-header">
@@ -61,6 +62,10 @@
           <a href="/m" class="btn btn-tonal" style="text-decoration: none">
             <span>모바일</span>
           </a>
+
+          <button type="button" id="btnFeedback" class="btn btn-tonal" data-open-feedback>
+            <span>의견 보내기</span>
+          </button>
 
           <button type="button" id="btnRediscover" class="btn btn-tonal">
             <span class="material-symbols-outlined">sync</span>
@@ -315,5 +320,6 @@
 
     <script src="/static/app.js" defer></script>
     <script src="/static/alerts_widget.js" defer></script>
+    <script src="/static/feedback_widget.js" defer></script>
   </body>
 </html>

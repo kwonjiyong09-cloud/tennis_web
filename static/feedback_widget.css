@@ -1,3 +1,53 @@
+.fb-footer {
+  margin-top: 24px;
+  padding: 18px 20px 28px;
+  border-top: 1px solid #e2e8f0;
+  background: transparent;
+  font-family: "Google Sans Flex", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.fb-footer-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.fb-footer-mobile {
+  margin-top: 8px;
+  padding: 16px 12px 28px;
+}
+
+.fb-footer-mobile .fb-footer-inner {
+  max-width: 540px;
+}
+
+.fb-footer-text {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.fb-footer-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f766e;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.fb-footer-btn:hover {
+  background: #ecfdf5;
+  border-color: #10b981;
+}
+
 .fb-backdrop {
   position: fixed;
   inset: 0;

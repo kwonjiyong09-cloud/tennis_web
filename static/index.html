@@ -63,10 +63,6 @@
             <span>모바일</span>
           </a>
 
-          <button type="button" id="btnFeedback" class="btn btn-tonal" data-open-feedback>
-            <span>의견 보내기</span>
-          </button>
-
           <button type="button" id="btnRediscover" class="btn btn-tonal">
             <span class="material-symbols-outlined">sync</span>
             <span>전체 코트 수집</span>
@@ -317,6 +313,15 @@
         <div id="resultsRoot" class="results-root"></div>
       </section>
     </main>
+
+    <footer class="fb-footer">
+      <div class="fb-footer-inner">
+        <span class="fb-footer-text">불편한 점, 누락된 코트, 개선 아이디어가 있나요?</span>
+        <button type="button" id="btnFeedback" class="fb-footer-btn" data-open-feedback>
+          의견 보내기
+        </button>
+      </div>
+    </footer>
 
     <script src="/static/app.js" defer></script>
     <script src="/static/alerts_widget.js" defer></script>

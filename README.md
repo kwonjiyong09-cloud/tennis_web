@@ -119,7 +119,7 @@ gcloud scheduler jobs create http yongin-tennis-alert-midnight \
 
 ## 4. 사용자 피드백 확인하기 (`POST /api/feedback`)
 
-PC(`/`) 상단 **의견 보내기** 및 모바일(`/m`) 상단 **의견** 버튼을 통해 접수된 피드백은 Cloud Run이 `0`으로 축소되어도 유실되지 않도록 **Google Cloud Logging**에 구조화 JSON(`jsonPayload.type="user_feedback"`)으로 자동 저장됩니다.
+PC(`/`) 및 모바일(`/m`) 페이지 하단의 **의견 보내기** 버튼을 통해 접수된 피드백은 Cloud Run이 `0`으로 축소되어도 유실되지 않도록 **Google Cloud Logging**에 구조화 JSON(`jsonPayload.type="user_feedback"`)으로 자동 저장됩니다.
 
 1. **Google Cloud Console → Logging → 로그 탐색기(Logs Explorer)** 이동
 2. 아래 쿼리로 필터링:

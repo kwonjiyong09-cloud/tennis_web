@@ -99,6 +99,16 @@ _SKIP_LINK_TEXTS = frozenset({
     "접수하기",
     "바로가기",
     "보기",
+    "일반예약",
+    "우선예약",
+    "접수중",
+    "접수마감",
+    "예약가능",
+    "예약마감",
+    "신청마감",
+    "대기접수",
+    "유료",
+    "무료",
 })
 
 DISTRICT_BY_GU_CODE: dict[str, str] = {
@@ -715,7 +725,8 @@ class _CardHtmlParser(HTMLParser):
     if tag in ("a", "button") and self._link_resve_id:
       joined = " ".join(self._link_texts).strip() or self._link_title_attr
       context = " ".join(self._container_texts) if self._container_depth > 0 else joined
-      if joined and joined not in _SKIP_LINK_TEXTS:
+      cleaned_joined, _ = clean_yongin_title(joined)
+      if cleaned_joined and joined not in _SKIP_LINK_TEXTS:
         self.entries.append(
             (self._link_resve_id, self._link_gu, self._link_type, joined, context)
         )
@@ -733,7 +744,8 @@ class _CardHtmlParser(HTMLParser):
             (
                 h
                 for h in self._container_headings
-                if h not in _SKIP_LINK_TEXTS and len(h) >= 3
+                if h not in _SKIP_LINK_TEXTS
+                and len(clean_yongin_title(h)[0]) >= 3
             ),
             "",
         )
@@ -747,12 +759,20 @@ class _CardHtmlParser(HTMLParser):
 
 def _choose_best_title(existing: str, candidate: str) -> str:
   # Prefer concise court/venue titles containing "테니스" or "코트".
-  def score(text: str) -> tuple[int, int]:
-    has_tennis = 1 if ("테니스" in text or "코트" in text) else 0
-    reasonable_len = 1 if 3 <= len(text) <= 45 else 0
-    return (has_tennis + reasonable_len, -abs(len(text) - 18))
+  def score(text: str) -> tuple[int, int, int]:
+    cleaned, _ = clean_yongin_title(text)
+    if not cleaned:
+      return (-1, 0, -999)
+    has_tennis = 1 if ("테니스" in cleaned or "코트" in cleaned) else 0
+    reasonable_len = 1 if 3 <= len(cleaned) <= 45 else 0
+    return (1, has_tennis + reasonable_len, -abs(len(cleaned) - 18))
 
   return candidate if score(candidate) > score(existing) else existing
+
+
+def _is_placeholder_court(entry: CourtEntry) -> bool:
+  cleaned = entry.venue_name.strip()
+  return not cleaned or cleaned == f"테니스장 {entry.resve_id}"
 
 
 def parse_tennis_list_html(
@@ -1069,7 +1089,22 @@ class YonginDirectClient:
               del self._courts[rid]
           for rid, entry in discovered_entries.items():
             existing = self._courts.get(rid)
-            if existing is None or existing.source in ("discovered", "seed"):
+            if existing is not None and existing.source == "seed":
+              # Preserve verified seed metadata (clean venue/court names,
+              # district, surface, and odd/even operating hours). Only enrich
+              # missing fclty_gu if discovery observed one.
+              if not existing.fclty_gu and entry.fclty_gu:
+                self._courts[rid] = dataclasses.replace(
+                    existing, fclty_gu=entry.fclty_gu
+                )
+              continue
+            if existing is None or existing.source == "discovered":
+              if (
+                  existing is not None
+                  and _is_placeholder_court(entry)
+                  and not _is_placeholder_court(existing)
+              ):
+                continue
               if existing is not None and not entry.fclty_gu and existing.fclty_gu:
                 entry = dataclasses.replace(entry, fclty_gu=existing.fclty_gu)
               self._courts[rid] = entry

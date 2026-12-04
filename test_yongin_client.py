@@ -311,6 +311,56 @@ class ParseHtmlDiscoveryTest(unittest.TestCase):
         by_id["15201"].valid_start_hours, yongin_client.ODD_07_21_HOURS
     )
 
+  def test_skips_status_badge_links_and_preserves_seed_court_names(self):
+    # Live Yongin HTML may put status text ("접수중", "일반예약") inside links.
+    html = """
+    <ul class="facility-list">
+      <li>
+        <a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15157">접수중</a>
+      </li>
+      <li>
+        <a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15314">일반예약</a>
+      </li>
+      <li>
+        <h4 class="tit">[유료]신갈 신규 테니스장(1코트)_1월 기흥구, 신갈동</h4>
+        <a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=29999">접수중</a>
+      </li>
+    </ul>
+    """
+    parsed = yongin_client.parse_tennis_list_html(html)
+    parsed_by_id = {c.resve_id: c for c in parsed}
+    self.assertIn("29999", parsed_by_id)
+    self.assertEqual(parsed_by_id["29999"].venue_name, "신갈 신규 테니스장")
+    self.assertEqual(parsed_by_id["29999"].court_name, "1코트")
+    self.assertEqual(parsed_by_id["29999"].district, "기흥구")
+
+    # Even if discovery yields degraded HTML for a seed court, seed names stay intact.
+    degraded_html = """
+    <ul>
+      <li><a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15157">[유료] 접수중</a></li>
+      <li><a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15314">포곡대교하부</a></li>
+      <li><a href="selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15150">아르피아</a></li>
+    </ul>
+    """
+    client = yongin_client.YonginDirectClient()
+    client._opener = _FakeOpener(lambda _req: degraded_html)
+    client.discover_courts(max_pages=2)
+    courts_by_id = {c.resve_id: c for c in client.list_courts()}
+
+    self.assertEqual(courts_by_id["15157"].venue_name, "성복배수지 테니스장")
+    self.assertEqual(courts_by_id["15157"].court_name, "6코트")
+    self.assertEqual(courts_by_id["15157"].district, "수지구")
+
+    self.assertEqual(courts_by_id["15314"].venue_name, "포곡대교하부 테니스장")
+    self.assertEqual(courts_by_id["15314"].court_name, "B존(4코트)")
+    self.assertEqual(courts_by_id["15314"].district, "처인구")
+
+    self.assertEqual(courts_by_id["15150"].venue_name, "아르피아 테니스장")
+    self.assertEqual(courts_by_id["15150"].court_name, "1코트")
+    self.assertEqual(
+        courts_by_id["15150"].valid_start_hours, yongin_client.ODD_07_21_HOURS
+    )
+
 
 class DirectClientTest(unittest.TestCase):
 

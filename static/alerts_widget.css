@@ -253,6 +253,13 @@
   font-size: 12px;
 }
 
+.aw-event-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
 .aw-event-link {
   display: inline-flex;
   align-items: center;

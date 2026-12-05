@@ -548,6 +548,10 @@ class StandaloneServerTest(unittest.TestCase):
     status, mobile_html = self._req("/m")
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 (모바일)", mobile_html)
+    self.assertIn(
+        '<span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>',
+        mobile_html,
+    )
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
 
@@ -555,6 +559,9 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertEqual(status, 200)
     self.assertNotIn("window.Notification", alerts_js)
     self.assertIn("yonginRefreshAvailability", alerts_js)
+    self.assertIn("X-Client-Id", alerts_js)
+    self.assertIn("data-aw-del-ev", alerts_js)
+    self.assertIn("clear-events", alerts_js)
 
     status, fb_js = self._req("/static/feedback_widget.js")
     self.assertEqual(status, 200)
@@ -733,6 +740,93 @@ class StandaloneServerTest(unittest.TestCase):
     status, body = self._req(f"/api/alerts/watches/{watch_id}", method="DELETE")
     self.assertEqual(status, 200)
     self.assertEqual(json.loads(body)["watches"], [])
+
+  def test_per_browser_client_isolation_and_event_deletion(self):
+    hdr_a = {"X-Client-Id": "desktop_browser_aaa"}
+    hdr_b = {"X-Client-Id": "mobile_browser_bbb"}
+
+    # Browser A registers a watch.
+    status, body = self._req(
+        "/api/alerts/watches",
+        method="POST",
+        payload={
+            "dates": ["2026-12-04"],
+            "resveIds": ["15156"],
+            "startHours": [16, 18],
+        },
+        extra_headers=hdr_a,
+    )
+    self.assertEqual(status, 201)
+    watch_a_id = json.loads(body)["watch"]["id"]
+
+    # Browser B sees 0 watches and cannot delete Browser A's watch.
+    status, body = self._req("/api/alerts", extra_headers=hdr_b)
+    self.assertEqual(status, 200)
+    self.assertEqual(json.loads(body)["watches"], [])
+
+    status, _ = self._req(
+        f"/api/alerts/watches/{watch_a_id}",
+        method="DELETE",
+        extra_headers=hdr_b,
+    )
+    self.assertEqual(status, 404)
+
+    # Open 18:00 and trigger global Cloud Scheduler check -> event goes ONLY to Browser A.
+    opened_payload = {
+        **REAL_SEONGBOK_5_20261204_PAYLOAD,
+        "resveTmList": [
+            {
+                "usageBgnTm": "16:00",
+                "timeContent": "16:00 ~ 18:00",
+                "timeType": "T",
+            },
+            {
+                "usageBgnTm": "18:00",
+                "timeContent": "18:00 ~ 20:00",
+                "timeType": "T",
+            },
+        ],
+    }
+    self._client._opener = _FakeOpener(
+        lambda req: json.dumps(opened_payload)
+        if req.get_method() == "POST"
+        else "<html>ok</html>"
+    )
+    status, body = self._req("/check-alerts", method="POST", payload={})
+    self.assertEqual(status, 200)
+    self.assertEqual(json.loads(body)["newEventCount"], 1)
+
+    status, body_a = self._req("/api/alerts", extra_headers=hdr_a)
+    events_a = json.loads(body_a)["events"]
+    self.assertEqual(len(events_a), 1)
+    event_id = events_a[0]["id"]
+
+    status, body_b = self._req("/api/alerts", extra_headers=hdr_b)
+    self.assertEqual(json.loads(body_b)["events"], [])
+
+    # Browser B cannot delete Browser A's detected event.
+    status, _ = self._req(
+        f"/api/alerts/events/{event_id}",
+        method="DELETE",
+        extra_headers=hdr_b,
+    )
+    self.assertEqual(status, 404)
+
+    # Browser A deletes its detected event cleanly.
+    status, body = self._req(
+        f"/api/alerts/events/{event_id}",
+        method="DELETE",
+        extra_headers=hdr_a,
+    )
+    self.assertEqual(status, 200)
+    self.assertEqual(json.loads(body)["events"], [])
+
+    # Clear all events endpoint succeeds cleanly for Browser A.
+    status, body = self._req(
+        "/api/alerts/events", method="DELETE", extra_headers=hdr_a
+    )
+    self.assertEqual(status, 200)
+    self.assertEqual(json.loads(body)["clearedEventCount"], 0)
 
   def test_quiet_hours_0010_to_0600_kst_and_scheduler_token(self):
     # Verify exact KST boundary behavior: 00:10 <= t < 06:00 is disabled.

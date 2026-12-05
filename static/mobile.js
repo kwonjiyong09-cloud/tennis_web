@@ -249,9 +249,8 @@
       btn.classList.toggle("active", state.activeWeekdays.has(wd));
     });
 
-    // Align 1st of month under Monday-first header (월=0 .. 일=6)
-    const firstWd = days[0].wd;
-    const leadingBlanks = firstWd === 0 ? 6 : firstWd - 1;
+    // Align 1st of month under Sunday-first header (일=0 .. 토=6)
+    const leadingBlanks = days[0].wd;
     const blankHtml = '<span class="m-cal-blank" aria-hidden="true"></span>'.repeat(
       leadingBlanks
     );

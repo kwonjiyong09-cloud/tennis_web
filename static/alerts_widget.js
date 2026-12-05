@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const CLIENT_ID_KEY = "yongin_alert_client_id_v1";
   const SEEN_KEY = "yongin_standalone_seen_alerts_v1";
   const POLL_MS = 60000;
   const FRESH_MS = 10 * 60 * 1000;
@@ -8,6 +9,37 @@
   if (!root) return;
 
   const baseTitle = document.title;
+
+  function getOrCreateClientId() {
+    try {
+      const existing = localStorage.getItem(CLIENT_ID_KEY);
+      if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) {
+        return existing;
+      }
+    } catch (_) {}
+
+    let generated = "";
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      generated = crypto.randomUUID().replace(/-/g, "");
+    } else {
+      generated =
+        "c" +
+        Math.random().toString(36).slice(2) +
+        Date.now().toString(36) +
+        Math.random().toString(36).slice(2);
+      generated = generated.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+    }
+    try {
+      localStorage.setItem(CLIENT_ID_KEY, generated);
+    } catch (_) {}
+    return generated;
+  }
+
+  const clientId = getOrCreateClientId();
+
+  function alertHeaders(extra) {
+    return Object.assign({ "X-Client-Id": clientId }, extra || {});
+  }
 
   const widgetState = {
     expanded: false,
@@ -76,6 +108,14 @@
     widgetState.quietWindowKst = data.quietWindowKst || "00:10~06:00";
     widgetState.isQuietHours = Boolean(data.isQuietHours);
 
+    if (
+      widgetState.highlightedEvent &&
+      !widgetState.events.some((ev) => ev.id === widgetState.highlightedEvent.id)
+    ) {
+      widgetState.highlightedEvent = null;
+      document.title = baseTitle;
+    }
+
     const nowMs = Date.now();
     const fresh = [];
     for (const ev of widgetState.events) {
@@ -99,7 +139,7 @@
 
   async function fetchAlerts(allowRenew) {
     try {
-      const resp = await fetch("/api/alerts");
+      const resp = await fetch("/api/alerts", { headers: alertHeaders() });
       if (!resp.ok) return;
       applyStatePayload(await resp.json(), allowRenew);
     } catch (_) {}
@@ -124,7 +164,7 @@
     try {
       const resp = await fetch("/api/alerts/watches", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: alertHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(sel),
       });
       const data = await resp.json();
@@ -149,6 +189,27 @@
     try {
       const resp = await fetch(`/api/alerts/watches/${encodeURIComponent(id)}`, {
         method: "DELETE",
+        headers: alertHeaders(),
+      });
+      if (resp.ok) applyStatePayload(await resp.json(), false);
+    } catch (_) {}
+  }
+
+  async function deleteEvent(id) {
+    try {
+      const resp = await fetch(`/api/alerts/events/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: alertHeaders(),
+      });
+      if (resp.ok) applyStatePayload(await resp.json(), false);
+    } catch (_) {}
+  }
+
+  async function clearAllEvents() {
+    try {
+      const resp = await fetch("/api/alerts/events", {
+        method: "DELETE",
+        headers: alertHeaders(),
       });
       if (resp.ok) applyStatePayload(await resp.json(), false);
     } catch (_) {}
@@ -162,7 +223,7 @@
     try {
       const resp = await fetch("/api/alerts/check", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: alertHeaders({ "Content-Type": "application/json" }),
         body: "{}",
       });
       const data = await resp.json();
@@ -227,12 +288,18 @@
 
     const eventsHtml =
       widgetState.events.length > 0
-        ? `<div class="aw-section-head"><span>최근 감지된 빈자리 (${widgetState.events.length})</span></div>
+        ? `<div class="aw-section-head">
+             <span>최근 감지된 빈자리 (${widgetState.events.length})</span>
+             <button type="button" class="aw-subtle-btn" data-aw="clear-events">전체 삭제</button>
+           </div>
            ${widgetState.events
              .slice(0, 8)
              .map(
                (ev) => `<div class="aw-event-item">
-                 <div><strong>${escapeHtml(ev.watchLabel)}</strong> · ${escapeHtml(formatTime(ev.detectedAtIso))}</div>
+                 <div class="aw-event-head">
+                   <div><strong>${escapeHtml(ev.watchLabel)}</strong> · ${escapeHtml(formatTime(ev.detectedAtIso))}</div>
+                   <button type="button" class="aw-del-btn" data-aw-del-ev="${escapeHtml(ev.id)}">삭제</button>
+                 </div>
                  <div style="display:flex;flex-wrap:wrap;gap:6px">
                    ${(ev.slots || [])
                      .map(
@@ -247,7 +314,7 @@
 
     const drawerHtml = widgetState.expanded
       ? `<div class="aw-drawer">
-          <div class="aw-perm-row"><span>브라우저 알림 팝업 없이, 새 빈자리가 열리면 화면의 빈자리 목록이 자동으로 갱신됩니다.</span></div>
+          <div class="aw-perm-row"><span>이 브라우저 전용 감시 목록입니다. 새 빈자리가 열리면 화면의 빈자리 목록이 자동으로 갱신됩니다.</span></div>
           <div class="aw-create-row">
             <span class="aw-watch-meta">현재 선택한 날짜·코트·시간에 새 빈자리가 생기면 화면을 자동 갱신합니다</span>
             <button type="button" class="aw-primary-btn" data-aw="create" ${widgetState.busy ? "disabled" : ""}>${widgetState.busy ? "등록 중…" : `빈자리 감시 시작 (${mins}분 주기)`}</button>
@@ -293,6 +360,11 @@
       deleteWatch(delBtn.dataset.awDel);
       return;
     }
+    const delEvBtn = e.target.closest("[data-aw-del-ev]");
+    if (delEvBtn) {
+      deleteEvent(delEvBtn.dataset.awDelEv);
+      return;
+    }
     const actionEl = e.target.closest("[data-aw]");
     if (!actionEl) return;
     const act = actionEl.dataset.aw;
@@ -304,6 +376,8 @@
       registerWatch();
     } else if (act === "check") {
       checkNow();
+    } else if (act === "clear-events") {
+      clearAllEvents();
     } else if (act === "dismiss") {
       widgetState.highlightedEvent = null;
       document.title = baseTitle;

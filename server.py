@@ -300,6 +300,9 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     if not head_only:
       self.wfile.write(data)
 
+  def _get_client_id(self) -> str:
+    return (self.headers.get("X-Client-Id") or "").strip()
+
   def _verify_scheduler_token(self) -> bool:
     expected = self.server.scheduler_token
     if not expected:
@@ -342,7 +345,8 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
 
     if path == "/api/alerts":
       self._send_json(
-          self.server.alert_monitor.get_state(), head_only=head_only
+          self.server.alert_monitor.get_state(client_id=self._get_client_id()),
+          head_only=head_only,
       )
       return
 
@@ -470,17 +474,19 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       return
 
     if path == "/api/alerts/watches":
+      client_id = self._get_client_id()
       try:
         watch = self.server.alert_monitor.create_watch(
             dates=body.get("dates") or [],
             resve_ids=body.get("resveIds") or [],
             start_hours=body.get("startHours") or [],
             label=str(body.get("label") or ""),
+            client_id=client_id,
         )
       except ValueError as exc:
         self._send_error_json(str(exc), HTTPStatus.BAD_REQUEST)
         return
-      payload = self.server.alert_monitor.get_state()
+      payload = self.server.alert_monitor.get_state(client_id=client_id)
       payload["watch"] = watch
       self._send_json(payload, status=HTTPStatus.CREATED)
       return
@@ -500,10 +506,12 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       return
 
     if path == "/api/alerts/check":
+      client_id = self._get_client_id()
       result = self.server.alert_monitor.check_once(
-          respect_quiet_hours=not bool(body.get("force", False))
+          respect_quiet_hours=not bool(body.get("force", False)),
+          client_id=client_id,
       )
-      payload = self.server.alert_monitor.get_state()
+      payload = self.server.alert_monitor.get_state(client_id=client_id)
       payload["checkResult"] = result
       self._send_json(payload)
       return
@@ -574,18 +582,50 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
 
   def do_DELETE(self) -> None:  # pylint: disable=invalid-name
     parsed = urllib_parse.urlsplit(self.path)
+    client_id = self._get_client_id()
+
     alert_prefix = "/api/alerts/watches/"
     if parsed.path.startswith(alert_prefix):
       watch_id = urllib_parse.unquote(parsed.path[len(alert_prefix) :]).strip()
       if not watch_id:
         self._send_error_json("watchId가 필요합니다.", HTTPStatus.BAD_REQUEST)
         return
-      removed = self.server.alert_monitor.delete_watch(watch_id)
+      removed = self.server.alert_monitor.delete_watch(
+          watch_id, client_id=client_id
+      )
       if not removed:
         self._send_error_json("알림을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         return
-      payload = self.server.alert_monitor.get_state()
+      payload = self.server.alert_monitor.get_state(client_id=client_id)
       payload["deletedWatchId"] = watch_id
+      self._send_json(payload)
+      return
+
+    if parsed.path == "/api/alerts/events":
+      removed_count = self.server.alert_monitor.clear_events(
+          client_id=client_id
+      )
+      payload = self.server.alert_monitor.get_state(client_id=client_id)
+      payload["clearedEventCount"] = removed_count
+      self._send_json(payload)
+      return
+
+    event_prefix = "/api/alerts/events/"
+    if parsed.path.startswith(event_prefix):
+      event_id = urllib_parse.unquote(parsed.path[len(event_prefix) :]).strip()
+      if not event_id:
+        self._send_error_json("eventId가 필요합니다.", HTTPStatus.BAD_REQUEST)
+        return
+      removed = self.server.alert_monitor.delete_event(
+          event_id, client_id=client_id
+      )
+      if not removed:
+        self._send_error_json(
+            "감지 내역을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND
+        )
+        return
+      payload = self.server.alert_monitor.get_state(client_id=client_id)
+      payload["deletedEventId"] = event_id
       self._send_json(payload)
       return
 

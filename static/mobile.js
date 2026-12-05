@@ -101,17 +101,27 @@
     return dates;
   }
 
+  function getDisplayedYearMonth() {
+    const today = state.todayKst || getTodayFallback();
+    const dt = parseIso(today);
+    const totalMonths =
+      dt.getUTCFullYear() * 12 + dt.getUTCMonth() + state.weekOffset;
+    return {
+      year: Math.floor(totalMonths / 12),
+      monthIndex: totalMonths % 12,
+    };
+  }
+
   function getCalendarDays() {
     const today = state.todayKst || getTodayFallback();
-    const wd = getWeekday(today);
-    const mondayDelta = wd === 0 ? -6 : 1 - wd;
-    const startMonday = addDays(today, mondayDelta + state.weekOffset * 7);
+    const { year, monthIndex } = getDisplayedYearMonth();
+    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
     const days = [];
-    for (let i = 0; i < 21; i++) {
-      const iso = addDays(startMonday, i);
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = formatIso(new Date(Date.UTC(year, monthIndex, day)));
       days.push({
         iso,
-        dayNum: Number(iso.slice(8, 10)),
+        dayNum: day,
         wd: getWeekday(iso),
         isToday: iso === today,
         isPast: iso < today,
@@ -223,14 +233,10 @@
 
   function renderCalendar() {
     const days = getCalendarDays();
-    const first = parseIso(days[0].iso);
-    const last = parseIso(days[days.length - 1].iso);
-    const fm = first.getUTCMonth() + 1;
-    const lm = last.getUTCMonth() + 1;
-    el.calTitle.textContent =
-      fm === lm ? `${first.getUTCFullYear()}년 ${fm}월` : `${fm}월 ~ ${lm}월`;
+    const { year, monthIndex } = getDisplayedYearMonth();
+    el.calTitle.textContent = `${year}년 ${monthIndex + 1}월`;
     el.prevWeek.disabled = state.weekOffset === 0;
-    el.nextWeek.disabled = state.weekOffset >= 8;
+    el.nextWeek.disabled = state.weekOffset >= 2;
 
     const isWeekends =
       state.activeWeekdays.size === 2 &&
@@ -243,16 +249,25 @@
       btn.classList.toggle("active", state.activeWeekdays.has(wd));
     });
 
-    el.calGrid.innerHTML = days
-      .map((d) => {
-        const cls = [
-          "m-cal-cell",
-          d.wd === 6 ? "sat" : "",
-          d.wd === 0 ? "sun" : "",
-          d.isToday ? "today" : "",
-          d.isPast ? "past" : "",
-          state.selectedDates.has(d.iso) ? "selected" : "",
-        ]
+    // Align 1st of month under Monday-first header (월=0 .. 일=6)
+    const firstWd = days[0].wd;
+    const leadingBlanks = firstWd === 0 ? 6 : firstWd - 1;
+    const blankHtml = '<span class="m-cal-blank" aria-hidden="true"></span>'.repeat(
+      leadingBlanks
+    );
+
+    el.calGrid.innerHTML =
+      blankHtml +
+      days
+        .map((d) => {
+          const cls = [
+            "m-cal-cell",
+            d.wd === 6 ? "sat" : "",
+            d.wd === 0 ? "sun" : "",
+            d.isToday ? "today" : "",
+            d.isPast ? "past" : "",
+            state.selectedDates.has(d.iso) ? "selected" : "",
+          ]
           .filter(Boolean)
           .join(" ");
         return `<button type="button" class="${cls}" data-iso="${d.iso}" ${
@@ -595,7 +610,7 @@
     });
 
     el.nextWeek.addEventListener("click", () => {
-      state.weekOffset = Math.min(8, state.weekOffset + 1);
+      state.weekOffset = Math.min(2, state.weekOffset + 1);
       if (state.activeWeekdays.size > 0) applyWeekdayFilter();
       else renderCalendar();
     });

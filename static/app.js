@@ -22,6 +22,7 @@
     // Filter state
     selectedDates: new Set(),
     activeWeekdays: new Set(),
+    calendarMonthOffset: 0,
     selectedCourtIds: new Set(),
     selectedHours: new Set(), // empty means "all valid hours"
     activeDistrict: "전체",
@@ -46,9 +47,10 @@
     btnRediscover: document.getElementById("btnRediscover"),
 
     selectedDateCount: document.getElementById("selectedDateCount"),
+    btnPrevMonth: document.getElementById("btnPrevMonth"),
+    calendarMonthTitle: document.getElementById("calendarMonthTitle"),
+    btnNextMonth: document.getElementById("btnNextMonth"),
     calendarGrid: document.getElementById("calendarGrid"),
-    customDateInput: document.getElementById("customDateInput"),
-    btnAddCustomDate: document.getElementById("btnAddCustomDate"),
     extraDatePills: document.getElementById("extraDatePills"),
 
     selectedCourtCount: document.getElementById("selectedCourtCount"),
@@ -247,21 +249,44 @@
     }
   }
 
-  // Rendering: 3-week Calendar
-  function getCalendarDates() {
+  // Rendering: Full Month Calendar (shows whole current month e.g. Dec 1..31)
+  function getDisplayedYearMonth() {
     const today = state.todayKst || getTodayFallback();
+    const dt = parseIsoDate(today);
+    const totalMonths =
+      dt.getUTCFullYear() * 12 + dt.getUTCMonth() + state.calendarMonthOffset;
+    return {
+      year: Math.floor(totalMonths / 12),
+      monthIndex: totalMonths % 12, // 0..11
+    };
+  }
+
+  function getCalendarDates() {
+    const { year, monthIndex } = getDisplayedYearMonth();
+    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
     const dates = [];
-    for (let i = 0; i < 21; i += 1) {
-      dates.push(addDays(today, i));
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      dates.push(formatIsoDate(new Date(Date.UTC(year, monthIndex, day))));
     }
     return dates;
   }
 
   function renderCalendar() {
     const today = state.todayKst || getTodayFallback();
+    const { year, monthIndex } = getDisplayedYearMonth();
     const dates = getCalendarDates();
     const dateSet = new Set(dates);
     const firstWd = getWeekdayIndex(dates[0]);
+
+    if (el.calendarMonthTitle) {
+      el.calendarMonthTitle.textContent = `${year}년 ${monthIndex + 1}월`;
+    }
+    if (el.btnPrevMonth) {
+      el.btnPrevMonth.disabled = state.calendarMonthOffset <= 0;
+    }
+    if (el.btnNextMonth) {
+      el.btnNextMonth.disabled = state.calendarMonthOffset >= 2;
+    }
 
     const parts = [];
     for (let i = 0; i < firstWd; i += 1) {
@@ -271,22 +296,23 @@
     for (const iso of dates) {
       const dt = parseIsoDate(iso);
       const dayNum = dt.getUTCDate();
-      const monthNum = dt.getUTCMonth() + 1;
       const wd = dt.getUTCDay();
+      const isPast = iso < today;
       const isSelected = state.selectedDates.has(iso);
       const isToday = iso === today;
       const cls = [
         "cal-day",
         wd === 0 ? "is-sun" : "",
         wd === 6 ? "is-sat" : "",
+        isPast ? "is-past" : "",
         isToday ? "is-today" : "",
         isSelected ? "is-selected" : "",
       ]
         .filter(Boolean)
         .join(" ");
-      const subLabel = isToday ? "오늘" : dayNum === 1 ? `${monthNum}월` : "";
+      const subLabel = isToday ? "오늘" : "";
       parts.push(`
-        <button type="button" class="${cls}" data-date="${iso}" aria-pressed="${isSelected}">
+        <button type="button" class="${cls}" data-date="${iso}" aria-pressed="${isSelected}" ${isPast ? "disabled" : ""}>
           <span class="day-num">${dayNum}</span>
           ${subLabel ? `<span class="day-month">${subLabel}</span>` : ""}
         </button>
@@ -294,7 +320,7 @@
     }
     el.calendarGrid.innerHTML = parts.join("");
 
-    // Render any selected dates outside the 3-week grid
+    // Render any selected dates outside the currently displayed month
     const extraDates = Array.from(state.selectedDates)
       .filter((d) => !dateSet.has(d))
       .sort();
@@ -866,7 +892,6 @@
       // Default: tomorrow through upcoming Sunday (excluding today by default,
       // while today remains clickable in the calendar).
       state.selectedDates = new Set(getTomorrowToSundayDates(today));
-      el.customDateInput.value = addDays(today, 1);
 
       const saved = loadSavedCourtIds();
       const validIds = new Set(state.courts.map((c) => c.resveId));
@@ -1009,11 +1034,12 @@
   }
 
   function applyWeekdaySelection() {
+    const today = state.todayKst || getTodayFallback();
     if (state.activeWeekdays.size === 0) {
       state.selectedDates.clear();
     } else {
-      const dates = getCalendarDates().filter((d) =>
-        state.activeWeekdays.has(getWeekdayIndex(d))
+      const dates = getCalendarDates().filter(
+        (d) => d >= today && state.activeWeekdays.has(getWeekdayIndex(d))
       );
       state.selectedDates = new Set(dates);
     }
@@ -1024,7 +1050,6 @@
   // Event Bindings
   function applyDatePreset(preset) {
     const today = state.todayKst || getTodayFallback();
-    const dates = getCalendarDates();
     state.activeWeekdays.clear();
     if (preset === "clear") {
       state.selectedDates.clear();
@@ -1038,7 +1063,8 @@
       state.selectedDates = new Set([today, addDays(today, 1)]);
     } else if (preset === "weekend") {
       const upcomingWeekend = [];
-      for (const d of dates.slice(1, 11)) {
+      for (let i = 1; i <= 10; i += 1) {
+        const d = addDays(today, i);
         const wd = getWeekdayIndex(d);
         if (wd === 0 || wd === 6) {
           upcomingWeekend.push(d);
@@ -1048,7 +1074,8 @@
       state.selectedDates = new Set(upcomingWeekend);
     } else if (preset === "weekdays5") {
       const wds = [];
-      for (const d of dates.slice(1)) {
+      for (let i = 1; i <= 14; i += 1) {
+        const d = addDays(today, i);
         const wd = getWeekdayIndex(d);
         if (wd >= 1 && wd <= 5) {
           wds.push(d);
@@ -1057,7 +1084,11 @@
       }
       state.selectedDates = new Set(wds);
     } else if (preset === "next7") {
-      state.selectedDates = new Set(dates.slice(1, 8));
+      const next7 = [];
+      for (let i = 1; i <= 7; i += 1) {
+        next7.push(addDays(today, i));
+      }
+      state.selectedDates = new Set(next7);
     }
     renderWeekdayPills();
     renderCalendar();
@@ -1111,9 +1142,25 @@
       });
     });
 
+    if (el.btnPrevMonth) {
+      el.btnPrevMonth.addEventListener("click", () => {
+        state.calendarMonthOffset = Math.max(0, state.calendarMonthOffset - 1);
+        if (state.activeWeekdays.size > 0) applyWeekdaySelection();
+        else renderCalendar();
+      });
+    }
+
+    if (el.btnNextMonth) {
+      el.btnNextMonth.addEventListener("click", () => {
+        state.calendarMonthOffset = Math.min(2, state.calendarMonthOffset + 1);
+        if (state.activeWeekdays.size > 0) applyWeekdaySelection();
+        else renderCalendar();
+      });
+    }
+
     el.calendarGrid.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-date]");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       state.activeWeekdays.clear();
       renderWeekdayPills();
       const d = btn.getAttribute("data-date");
@@ -1122,13 +1169,6 @@
       } else {
         state.selectedDates.add(d);
       }
-      renderCalendar();
-    });
-
-    el.btnAddCustomDate.addEventListener("click", () => {
-      const val = el.customDateInput.value;
-      if (!val) return;
-      state.selectedDates.add(val);
       renderCalendar();
     });
 

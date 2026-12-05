@@ -86,7 +86,7 @@
 
           <div class="preset-row">
             <button type="button" class="chip-btn" data-date-preset="tomorrowToSunday">내일~일요일</button>
-            <button type="button" class="chip-btn" data-date-preset="weekendsOnly">주말만 (3주)</button>
+            <button type="button" class="chip-btn" data-date-preset="weekendsOnly">주말만</button>
             <button type="button" class="chip-btn" data-date-preset="weekend">이번 주말</button>
             <button type="button" class="chip-btn" data-date-preset="weekdays5">평일 5일</button>
             <button type="button" class="chip-btn" data-date-preset="next7">향후 7일</button>
@@ -106,6 +106,12 @@
             </div>
           </div>
 
+          <div class="calendar-month-nav">
+            <button type="button" id="btnPrevMonth" class="cal-nav-btn" aria-label="이전 달">‹</button>
+            <span id="calendarMonthTitle" class="cal-month-title"></span>
+            <button type="button" id="btnNextMonth" class="cal-nav-btn" aria-label="다음 달">›</button>
+          </div>
+
           <div class="calendar-weekdays" aria-hidden="true">
             <span class="sun">일</span>
             <span>월</span>
@@ -116,15 +122,6 @@
             <span class="sat">토</span>
           </div>
           <div id="calendarGrid" class="calendar-grid" role="group" aria-label="날짜 선택 달력"></div>
-
-          <div class="custom-date-row">
-            <label for="customDateInput" class="sr-only">특정 날짜 추가</label>
-            <input id="customDateInput" type="date" class="text-input compact" />
-            <button type="button" id="btnAddCustomDate" class="btn btn-outline compact">
-              <span class="material-symbols-outlined">add</span>
-              <span>날짜 추가</span>
-            </button>
-          </div>
           <div id="extraDatePills" class="extra-date-pills"></div>
         </section>
 

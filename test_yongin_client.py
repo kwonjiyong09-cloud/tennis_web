@@ -546,6 +546,8 @@ class StandaloneServerTest(unittest.TestCase):
     )
     self.assertNotIn("alertWidgetRoot", mobile_html)
     self.assertNotIn("alerts_widget.js", mobile_html)
+    self.assertNotIn("mResetCourts", mobile_html)
+    self.assertNotIn("기본(성복)", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
 

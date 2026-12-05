@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v1";
+  const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v2";
   const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
   const state = {
@@ -885,18 +885,7 @@
       const saved = loadSavedCourtIds();
       const validIds = new Set(state.courts.map((c) => c.resveId));
       const restored = (saved || []).filter((id) => validIds.has(id));
-      if (restored.length) {
-        state.selectedCourtIds = new Set(restored);
-      } else {
-        // Default to Seongbok 5, 6, 7 if available, else first 3 courts.
-        const preferred = ["15156", "15157", "15158"].filter((id) =>
-          validIds.has(id)
-        );
-        const fallback = state.courts.slice(0, 3).map((c) => c.resveId);
-        state.selectedCourtIds = new Set(
-          preferred.length ? preferred : fallback
-        );
-      }
+      state.selectedCourtIds = new Set(restored);
     } else {
       // Drop any deleted IDs
       const validIds = new Set(state.courts.map((c) => c.resveId));
@@ -931,6 +920,8 @@
       applyCourtsPayload(data, { initializeDefaults });
       if (initializeDefaults && state.selectedDates.size && state.selectedCourtIds.size) {
         await runAvailabilityQuery(false);
+      } else if (initializeDefaults) {
+        renderResults();
       }
     } catch (err) {
       el.discoveryErrorBanner.classList.remove("hidden");

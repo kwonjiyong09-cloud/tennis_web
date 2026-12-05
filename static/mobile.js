@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v1";
+  const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v2";
   const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
   const state = {
@@ -45,7 +45,6 @@
     districtRow: document.getElementById("mDistrictRow"),
     courtSearch: document.getElementById("mCourtSearch"),
     selectVisible: document.getElementById("mSelectVisible"),
-    resetCourts: document.getElementById("mResetCourts"),
     clearCourts: document.getElementById("mClearCourts"),
     venueList: document.getElementById("mVenueList"),
     courtDoneBtn: document.getElementById("mCourtDoneBtn"),
@@ -161,14 +160,6 @@
     } catch (_) {
       return null;
     }
-  }
-
-  function getDefaultSeongbokIds() {
-    const seongbok = state.courts
-      .filter((c) => c.venueName.includes("성복배수지"))
-      .map((c) => c.resveId);
-    if (seongbok.length > 0) return seongbok;
-    return state.courts.slice(0, 3).map((c) => c.resveId);
   }
 
   function setSheet(name) {
@@ -679,17 +670,6 @@
       fetchAvailability(false);
     });
 
-    el.resetCourts.addEventListener("click", () => {
-      state.activeDistrict = "전체";
-      state.searchQuery = "";
-      el.courtSearch.value = "";
-      state.selectedCourtIds = new Set(getDefaultSeongbokIds());
-      saveSelectedCourts();
-      renderVenues();
-      renderHours();
-      fetchAvailability(false);
-    });
-
     el.clearCourts.addEventListener("click", () => {
       state.selectedCourtIds.clear();
       saveSelectedCourts();
@@ -750,9 +730,7 @@
       state.selectedDates = new Set(buildTomorrowToSunday(state.todayKst));
       const validIds = new Set(state.courts.map((c) => c.resveId));
       const saved = (loadSavedCourts() || []).filter((id) => validIds.has(id));
-      state.selectedCourtIds = new Set(
-        saved.length > 0 ? saved : getDefaultSeongbokIds()
-      );
+      state.selectedCourtIds = new Set(saved);
 
       renderCalendar();
       renderVenues();

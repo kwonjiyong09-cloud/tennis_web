@@ -294,6 +294,17 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     if not head_only:
       self.wfile.write(data)
 
+  def _get_public_origin(self) -> str:
+    host = (
+        self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+    ).split(",")[0].strip()
+    if not host:
+      return "https://yongin-tennis-975243734374.asia-northeast3.run.app"
+    proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    if proto not in ("http", "https"):
+      proto = "http" if host.startswith(("localhost", "127.0.0.1")) else "https"
+    return f"{proto}://{host}"
+
   def _handle_read_request(self, *, head_only: bool = False) -> None:
     parsed = urllib_parse.urlsplit(self.path)
     path = parsed.path
@@ -320,8 +331,36 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       return
 
     if path == "/robots.txt":
+      origin = self._get_public_origin()
       self._send_text(
-          "User-agent: *\nAllow: /\n",
+          f"User-agent: *\nAllow: /\nSitemap: {origin}/sitemap.xml\n",
+          head_only=head_only,
+      )
+      return
+
+    if path == "/sitemap.xml":
+      origin = self._get_public_origin()
+      today_iso = datetime.datetime.now(tz=KST).date().isoformat()
+      xml = (
+          '<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+          "  <url>\n"
+          f"    <loc>{origin}/</loc>\n"
+          f"    <lastmod>{today_iso}</lastmod>\n"
+          "    <changefreq>daily</changefreq>\n"
+          "    <priority>1.0</priority>\n"
+          "  </url>\n"
+          "  <url>\n"
+          f"    <loc>{origin}/m</loc>\n"
+          f"    <lastmod>{today_iso}</lastmod>\n"
+          "    <changefreq>daily</changefreq>\n"
+          "    <priority>0.8</priority>\n"
+          "  </url>\n"
+          "</urlset>\n"
+      )
+      self._send_text(
+          xml,
+          content_type="application/xml; charset=utf-8",
           head_only=head_only,
       )
       return

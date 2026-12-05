@@ -523,6 +523,11 @@ class StandaloneServerTest(unittest.TestCase):
     status, html = self._req("/")
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 모아보기", html)
+    self.assertIn(
+        'content="gnl5Lbdf0RQuXdFSVI0dOIR7CONCpW8j7825eznTGIc"', html
+    )
+    self.assertIn('name="description"', html)
+    self.assertIn('property="og:title"', html)
     self.assertIn("calendarMonthTitle", html)
     self.assertNotIn("customCourtForm", html)
     self.assertNotIn("customDateInput", html)
@@ -602,6 +607,12 @@ class StandaloneServerTest(unittest.TestCase):
     status, robots = self._req("/robots.txt")
     self.assertEqual(status, 200)
     self.assertIn("User-agent:", robots)
+    self.assertIn("Sitemap:", robots)
+
+    status, sitemap = self._req("/sitemap.xml")
+    self.assertEqual(status, 200)
+    self.assertIn("<urlset", sitemap)
+    self.assertIn("/m</loc>", sitemap)
 
   def test_courts_discover_custom_and_availability_api(self):
     status, body = self._req("/api/courts")

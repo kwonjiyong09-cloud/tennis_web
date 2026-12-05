@@ -30,7 +30,6 @@
 
     // View state
     viewMode: "matrix", // "matrix" | "list"
-    matrixMode: "court", // "court" | "venue"
     listSort: "time", // "time" | "venue"
     loading: false,
     lastResponse: null,
@@ -73,9 +72,6 @@
     kpiFetchedAt: document.getElementById("kpiFetchedAt"),
     btnViewMatrix: document.getElementById("btnViewMatrix"),
     btnViewList: document.getElementById("btnViewList"),
-    matrixGranularity: document.getElementById("matrixGranularity"),
-    btnModeCourt: document.getElementById("btnModeCourt"),
-    btnModeVenue: document.getElementById("btnModeVenue"),
     listSortControls: document.getElementById("listSortControls"),
     btnSortTime: document.getElementById("btnSortTime"),
     btnSortVenue: document.getElementById("btnSortVenue"),
@@ -553,10 +549,7 @@
     el.btnViewMatrix.setAttribute("aria-selected", String(state.viewMode === "matrix"));
     el.btnViewList.classList.toggle("active", state.viewMode === "list");
     el.btnViewList.setAttribute("aria-selected", String(state.viewMode === "list"));
-    el.matrixGranularity.classList.toggle("hidden", state.viewMode !== "matrix");
     el.listSortControls.classList.toggle("hidden", state.viewMode !== "list");
-    el.btnModeCourt.classList.toggle("active", state.matrixMode === "court");
-    el.btnModeVenue.classList.toggle("active", state.matrixMode === "venue");
     el.btnSortTime.classList.toggle("active", state.listSort === "time");
     el.btnSortVenue.classList.toggle("active", state.listSort === "venue");
 
@@ -661,156 +654,71 @@
         const byCourt = slotMap.get(dateIso) || new Map();
 
         let bodyRowsHtml = "";
-        if (state.matrixMode === "court") {
-          const rows = selectedCourts.filter((c) => {
-            if (!state.onlyAvailable) return true;
-            const cMap = byCourt.get(c.resveId);
-            if (!cMap) return false;
-            for (const s of cMap.values()) {
-              if (s.status === "AVAILABLE") return true;
-            }
-            return false;
-          });
-
-          if (!rows.length) {
-            bodyRowsHtml = `
-              <tr>
-                <td colspan="${hours.length + 1}" style="padding:22px;color:var(--text-muted);">
-                  이 날짜에 조건에 맞는 빈자리가 없습니다.
-                </td>
-              </tr>
-            `;
-          } else {
-            bodyRowsHtml = rows
-              .map((court) => {
-                const cMap = byCourt.get(court.resveId) || new Map();
-                const cells = hours
-                  .map((h) => {
-                    const slot = cMap.get(h);
-                    if (!slot) {
-                      return `<td><span class="cell-na" title="운영하지 않거나 조회되지 않은 시간">—</span></td>`;
-                    }
-                    if (slot.status === "AVAILABLE") {
-                      return `
-                        <td>
-                          <a
-                            class="cell-btn available"
-                            href="${escapeHtml(slot.bookingUrl)}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="${escapeHtml(slot.displayName || `${slot.venueName} ${slot.courtName}`)} ${escapeHtml(slot.timeRange)} 예약 가능 · 클릭 시 예약사이트로 이동"
-                          >가능</a>
-                        </td>
-                      `;
-                    }
-                    return `<td><span class="cell-btn booked">마감</span></td>`;
-                  })
-                  .join("");
-
-                return `
-                  <tr>
-                    <td class="sticky-col">
-                      <div class="row-title">
-                        <span>${escapeHtml(court.displayName || `${court.venueName} · ${court.courtName}`)}</span>
-                        <a class="row-link" href="${escapeHtml(court.bookingUrl)}" target="_blank" rel="noopener noreferrer" title="용인시 예약 페이지 열기">
-                          <span class="material-symbols-outlined">open_in_new</span>
-                        </a>
-                      </div>
-                      <div class="row-sub">
-                        <span>${escapeHtml(court.district)}</span>
-                        <span>·</span>
-                        <span>${escapeHtml(court.scheduleLabel)}</span>
-                      </div>
-                    </td>
-                    ${cells}
-                  </tr>
-                `;
-              })
-              .join("");
+        const rows = selectedCourts.filter((c) => {
+          if (!state.onlyAvailable) return true;
+          const cMap = byCourt.get(c.resveId);
+          if (!cMap) return false;
+          for (const s of cMap.values()) {
+            if (s.status === "AVAILABLE") return true;
           }
+          return false;
+        });
+
+        if (!rows.length) {
+          bodyRowsHtml = `
+            <tr>
+              <td colspan="${hours.length + 1}" style="padding:22px;color:var(--text-muted);">
+                이 날짜에 조건에 맞는 빈자리가 없습니다.
+              </td>
+            </tr>
+          `;
         } else {
-          // Venue summary mode
-          const venueBuckets = new Map();
-          for (const court of selectedCourts) {
-            const key = `${court.district}::${court.venueName}`;
-            if (!venueBuckets.has(key)) {
-              venueBuckets.set(key, {
-                venueKey: key,
-                venueName: court.venueName,
-                district: court.district,
-                courts: [],
-              });
-            }
-            venueBuckets.get(key).courts.push(court);
-          }
+          bodyRowsHtml = rows
+            .map((court) => {
+              const cMap = byCourt.get(court.resveId) || new Map();
+              const cells = hours
+                .map((h) => {
+                  const slot = cMap.get(h);
+                  if (!slot) {
+                    return `<td><span class="cell-na" title="운영하지 않거나 조회되지 않은 시간">—</span></td>`;
+                  }
+                  if (slot.status === "AVAILABLE") {
+                    return `
+                      <td>
+                        <a
+                          class="cell-btn available"
+                          href="${escapeHtml(slot.bookingUrl)}"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="${escapeHtml(slot.displayName || `${slot.venueName} ${slot.courtName}`)} ${escapeHtml(slot.timeRange)} 예약 가능 · 클릭 시 예약사이트로 이동"
+                        >가능</a>
+                      </td>
+                    `;
+                  }
+                  return `<td><span class="cell-btn booked">마감</span></td>`;
+                })
+                .join("");
 
-          const venueRows = Array.from(venueBuckets.values()).filter((vb) => {
-            if (!state.onlyAvailable) return true;
-            return vb.courts.some((c) => {
-              const cMap = byCourt.get(c.resveId);
-              if (!cMap) return false;
-              for (const s of cMap.values()) {
-                if (s.status === "AVAILABLE") return true;
-              }
-              return false;
-            });
-          });
-
-          if (!venueRows.length) {
-            bodyRowsHtml = `
-              <tr>
-                <td colspan="${hours.length + 1}" style="padding:22px;color:var(--text-muted);">
-                  이 날짜에 조건에 맞는 빈자리가 없습니다.
-                </td>
-              </tr>
-            `;
-          } else {
-            bodyRowsHtml = venueRows
-              .map((vb) => {
-                const cells = hours
-                  .map((h) => {
-                    let openNum = 0;
-                    let totalNum = 0;
-                    for (const c of vb.courts) {
-                      const s = (byCourt.get(c.resveId) || new Map()).get(h);
-                      if (!s) continue;
-                      totalNum += 1;
-                      if (s.status === "AVAILABLE") openNum += 1;
-                    }
-                    if (totalNum === 0) {
-                      return `<td><span class="cell-na">—</span></td>`;
-                    }
-                    if (openNum > 0) {
-                      return `
-                        <td>
-                          <button
-                            type="button"
-                            class="cell-btn available"
-                            data-venue-cell="${escapeHtml(dateIso)}|${escapeHtml(vb.venueKey)}|${h}"
-                          >${openNum}/${totalNum} 가능</button>
-                        </td>
-                      `;
-                    }
-                    return `<td><span class="cell-btn booked">마감</span></td>`;
-                  })
-                  .join("");
-
-                return `
-                  <tr>
-                    <td class="sticky-col">
-                      <div class="row-title">${escapeHtml(vb.venueName)}</div>
-                      <div class="row-sub">
-                        <span>${escapeHtml(vb.district)}</span>
-                        <span>·</span>
-                        <span>선택 코트 ${vb.courts.length}면</span>
-                      </div>
-                    </td>
-                    ${cells}
-                  </tr>
-                `;
-              })
-              .join("");
-          }
+              return `
+                <tr>
+                  <td class="sticky-col">
+                    <div class="row-title">
+                      <span>${escapeHtml(court.displayName || `${court.venueName} · ${court.courtName}`)}</span>
+                      <a class="row-link" href="${escapeHtml(court.bookingUrl)}" target="_blank" rel="noopener noreferrer" title="용인시 예약 페이지 열기">
+                        <span class="material-symbols-outlined">open_in_new</span>
+                      </a>
+                    </div>
+                    <div class="row-sub">
+                      <span>${escapeHtml(court.district)}</span>
+                      <span>·</span>
+                      <span>${escapeHtml(court.scheduleLabel)}</span>
+                    </div>
+                  </td>
+                  ${cells}
+                </tr>
+              `;
+            })
+            .join("");
         }
 
         const headerCols = hours
@@ -832,7 +740,7 @@
               <table class="matrix-table">
                 <thead>
                   <tr>
-                    <th class="sticky-col">${state.matrixMode === "court" ? "테니스장 · 코트" : "테니스장 (요약)"}</th>
+                    <th class="sticky-col">테니스장 · 코트</th>
                     ${headerCols}
                   </tr>
                 </thead>
@@ -856,27 +764,6 @@
         );
         if (found) {
           state.selectedSlotDetail = { slots: [found] };
-          renderSlotDetailBar();
-          el.slotDetailBar.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      });
-    });
-
-    el.resultsRoot.querySelectorAll("[data-venue-cell]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const [d, vKey, hStr] = btn.getAttribute("data-venue-cell").split("|");
-        const h = Number(hStr);
-        const [dist, vName] = vKey.split("::");
-        const matching = slots.filter(
-          (s) =>
-            s.date === d &&
-            s.startHour === h &&
-            s.district === dist &&
-            s.venueName === vName &&
-            s.status === "AVAILABLE"
-        );
-        if (matching.length) {
-          state.selectedSlotDetail = { slots: matching };
           renderSlotDetailBar();
           el.slotDetailBar.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
@@ -1350,14 +1237,6 @@
     });
     el.btnViewList.addEventListener("click", () => {
       state.viewMode = "list";
-      renderResults();
-    });
-    el.btnModeCourt.addEventListener("click", () => {
-      state.matrixMode = "court";
-      renderResults();
-    });
-    el.btnModeVenue.addEventListener("click", () => {
-      state.matrixMode = "venue";
       renderResults();
     });
     el.btnSortTime.addEventListener("click", () => {

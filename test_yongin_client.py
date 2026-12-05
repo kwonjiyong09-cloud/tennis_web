@@ -538,6 +538,8 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 모아보기", html)
     self.assertNotIn("customCourtForm", html)
+    self.assertNotIn("btnModeVenue", html)
+    self.assertNotIn("테니스장 요약", html)
     self.assertIn("data-open-feedback", html)
     self.assertIn("/static/feedback_widget.js", html)
 

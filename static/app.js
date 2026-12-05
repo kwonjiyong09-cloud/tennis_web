@@ -42,8 +42,6 @@
   const el = {
     discoveryPill: document.getElementById("discoveryPill"),
     discoveryText: document.getElementById("discoveryText"),
-    btnMonthDefault: document.getElementById("btnMonthDefault"),
-    btnMonthCurrent: document.getElementById("btnMonthCurrent"),
     btnRediscover: document.getElementById("btnRediscover"),
 
     selectedDateCount: document.getElementById("selectedDateCount"),
@@ -226,15 +224,6 @@
     } else {
       el.discoveryText.textContent = `코트 ${state.courts.length}개 로드됨`;
     }
-
-    el.btnMonthDefault.classList.toggle(
-      "active",
-      state.checkSearchMonthNow === "false"
-    );
-    el.btnMonthCurrent.classList.toggle(
-      "active",
-      state.checkSearchMonthNow === "true"
-    );
 
     if (d.lastDiscoveryError && !d.isDiscovering) {
       el.discoveryErrorBanner.classList.remove("hidden");
@@ -1062,16 +1051,15 @@
     } else if (preset === "todayTomorrow") {
       state.selectedDates = new Set([today, addDays(today, 1)]);
     } else if (preset === "weekend") {
-      const upcomingWeekend = [];
-      for (let i = 1; i <= 10; i += 1) {
-        const d = addDays(today, i);
-        const wd = getWeekdayIndex(d);
-        if (wd === 0 || wd === 6) {
-          upcomingWeekend.push(d);
-          if (upcomingWeekend.length >= 2) break;
-        }
-      }
-      state.selectedDates = new Set(upcomingWeekend);
+      // Select this week's Sat & Sun up to this Sunday (never spilling into next week).
+      const todayWd = getWeekdayIndex(today);
+      const thisWeekend =
+        todayWd === 0
+          ? [today]
+          : todayWd === 6
+            ? [today, addDays(today, 1)]
+            : [addDays(today, 6 - todayWd), addDays(today, 7 - todayWd)];
+      state.selectedDates = new Set(thisWeekend);
     } else if (preset === "weekdays5") {
       const wds = [];
       for (let i = 1; i <= 14; i += 1) {
@@ -1104,10 +1092,6 @@
       state.selectedHours = new Set(valid.filter((h) => h >= 10 && h <= 15));
     } else if (preset === "evening") {
       state.selectedHours = new Set(valid.filter((h) => h >= 16 && h <= 21));
-    } else if (preset === "even") {
-      state.selectedHours = new Set(valid.filter((h) => h % 2 === 0));
-    } else if (preset === "odd") {
-      state.selectedHours = new Set(valid.filter((h) => h % 2 === 1));
     }
     renderHours();
   }
@@ -1116,12 +1100,6 @@
     el.btnRediscover.addEventListener("click", () =>
       triggerRediscovery(state.checkSearchMonthNow)
     );
-    el.btnMonthDefault.addEventListener("click", () => {
-      if (state.checkSearchMonthNow !== "false") triggerRediscovery("false");
-    });
-    el.btnMonthCurrent.addEventListener("click", () => {
-      if (state.checkSearchMonthNow !== "true") triggerRediscovery("true");
-    });
 
     // Date presets, weekday-only pills & calendar clicks
     document.querySelectorAll("[data-date-preset]").forEach((btn) => {
@@ -1288,23 +1266,6 @@
       renderResults();
     });
   }
-
-  window.yonginGetSelection = () => ({
-    dates: Array.from(state.selectedDates).sort(),
-    resveIds: Array.from(state.selectedCourtIds),
-    startHours: Array.from(state.selectedHours).sort((a, b) => a - b),
-  });
-
-  window.yonginRefreshAvailability = (forceRefresh = true) => {
-    if (
-      !state.loading &&
-      state.selectedDates.size > 0 &&
-      state.selectedCourtIds.size > 0
-    ) {
-      return runAvailabilityQuery(Boolean(forceRefresh));
-    }
-    return Promise.resolve();
-  };
 
   bindEvents();
   loadCourts(true);

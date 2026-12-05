@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import datetime
-import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -31,7 +30,6 @@ from urllib import parse as urllib_parse
 from urllib import request as urllib_request
 import uuid
 
-from alert_manager import DEFAULT_POLL_INTERVAL_SECONDS, StandaloneAlertMonitor
 from yongin_client import CourtEntry, KST, YonginDirectClient
 
 APP_DIR = pathlib.Path(__file__).resolve().parent
@@ -151,16 +149,12 @@ class YonginHTTPServer(ThreadingHTTPServer):
       server_address: tuple[str, int],
       client: YonginDirectClient,
       static_dir: pathlib.Path = STATIC_DIR,
-      alert_monitor: StandaloneAlertMonitor | None = None,
-      scheduler_token: str = "",
       feedback_webhook_url: str = "",
       feedback_log_path: pathlib.Path | None = None,
       feedback_sender: Callable[[str, dict[str, Any]], bool] | None = None,
   ) -> None:
     self.client = client
-    self.alert_monitor = alert_monitor or StandaloneAlertMonitor(client)
     self.static_dir = static_dir.resolve()
-    self.scheduler_token = scheduler_token.strip()
     self.feedback_webhook_url = feedback_webhook_url.strip()
     self.feedback_log_path = feedback_log_path
     self.feedback_sender = feedback_sender or send_feedback_webhook
@@ -300,31 +294,9 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     if not head_only:
       self.wfile.write(data)
 
-  def _get_client_id(self) -> str:
-    return (self.headers.get("X-Client-Id") or "").strip()
-
-  def _verify_scheduler_token(self) -> bool:
-    expected = self.server.scheduler_token
-    if not expected:
-      return True
-    provided = (self.headers.get("X-Scheduler-Token") or "").strip()
-    if not provided:
-      auth = (self.headers.get("Authorization") or "").strip()
-      if auth.lower().startswith("bearer "):
-        provided = auth[7:].strip()
-    return bool(provided) and hmac.compare_digest(provided, expected)
-
   def _handle_read_request(self, *, head_only: bool = False) -> None:
     parsed = urllib_parse.urlsplit(self.path)
     path = parsed.path
-
-    if path == "/check-alerts":
-      self._send_json(
-          {"error": "Method not allowed. Use POST /check-alerts."},
-          status=HTTPStatus.METHOD_NOT_ALLOWED,
-          head_only=head_only,
-      )
-      return
 
     if path == "/api/health":
       self._send_json(
@@ -340,13 +312,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     if path == "/api/courts":
       self._send_json(
           build_courts_payload(self.server.client), head_only=head_only
-      )
-      return
-
-    if path == "/api/alerts":
-      self._send_json(
-          self.server.alert_monitor.get_state(client_id=self._get_client_id()),
-          head_only=head_only,
       )
       return
 
@@ -371,8 +336,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
         "/app.js",
         "/mobile.css",
         "/mobile.js",
-        "/alerts_widget.css",
-        "/alerts_widget.js",
         "/feedback_widget.css",
         "/feedback_widget.js",
     ):
@@ -473,49 +436,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       self._send_json(result)
       return
 
-    if path == "/api/alerts/watches":
-      client_id = self._get_client_id()
-      try:
-        watch = self.server.alert_monitor.create_watch(
-            dates=body.get("dates") or [],
-            resve_ids=body.get("resveIds") or [],
-            start_hours=body.get("startHours") or [],
-            label=str(body.get("label") or ""),
-            client_id=client_id,
-        )
-      except ValueError as exc:
-        self._send_error_json(str(exc), HTTPStatus.BAD_REQUEST)
-        return
-      payload = self.server.alert_monitor.get_state(client_id=client_id)
-      payload["watch"] = watch
-      self._send_json(payload, status=HTTPStatus.CREATED)
-      return
-
-    if path == "/check-alerts":
-      if not self._verify_scheduler_token():
-        self._send_error_json(
-            "유효한 스케줄러 인증 토큰이 필요합니다.",
-            HTTPStatus.UNAUTHORIZED,
-        )
-        return
-      result = self.server.alert_monitor.check_once(respect_quiet_hours=True)
-      self._send_json({
-          "status": "skipped" if result.get("skipped") else "ok",
-          **result,
-      })
-      return
-
-    if path == "/api/alerts/check":
-      client_id = self._get_client_id()
-      result = self.server.alert_monitor.check_once(
-          respect_quiet_hours=not bool(body.get("force", False)),
-          client_id=client_id,
-      )
-      payload = self.server.alert_monitor.get_state(client_id=client_id)
-      payload["checkResult"] = result
-      self._send_json(payload)
-      return
-
     if path == "/api/feedback":
       # Honeypot field for simple spam-bot filtering.
       if str(body.get("website") or "").strip():
@@ -581,54 +501,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     self._send_error_json("Not found", HTTPStatus.NOT_FOUND)
 
   def do_DELETE(self) -> None:  # pylint: disable=invalid-name
-    parsed = urllib_parse.urlsplit(self.path)
-    client_id = self._get_client_id()
-
-    alert_prefix = "/api/alerts/watches/"
-    if parsed.path.startswith(alert_prefix):
-      watch_id = urllib_parse.unquote(parsed.path[len(alert_prefix) :]).strip()
-      if not watch_id:
-        self._send_error_json("watchId가 필요합니다.", HTTPStatus.BAD_REQUEST)
-        return
-      removed = self.server.alert_monitor.delete_watch(
-          watch_id, client_id=client_id
-      )
-      if not removed:
-        self._send_error_json("알림을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
-        return
-      payload = self.server.alert_monitor.get_state(client_id=client_id)
-      payload["deletedWatchId"] = watch_id
-      self._send_json(payload)
-      return
-
-    if parsed.path == "/api/alerts/events":
-      removed_count = self.server.alert_monitor.clear_events(
-          client_id=client_id
-      )
-      payload = self.server.alert_monitor.get_state(client_id=client_id)
-      payload["clearedEventCount"] = removed_count
-      self._send_json(payload)
-      return
-
-    event_prefix = "/api/alerts/events/"
-    if parsed.path.startswith(event_prefix):
-      event_id = urllib_parse.unquote(parsed.path[len(event_prefix) :]).strip()
-      if not event_id:
-        self._send_error_json("eventId가 필요합니다.", HTTPStatus.BAD_REQUEST)
-        return
-      removed = self.server.alert_monitor.delete_event(
-          event_id, client_id=client_id
-      )
-      if not removed:
-        self._send_error_json(
-            "감지 내역을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND
-        )
-        return
-      payload = self.server.alert_monitor.get_state(client_id=client_id)
-      payload["deletedEventId"] = event_id
-      self._send_json(payload)
-      return
-
     self._send_error_json("Not found", HTTPStatus.NOT_FOUND)
 
 
@@ -636,8 +508,6 @@ def create_server(
     client: YonginDirectClient,
     host: str = "0.0.0.0",
     port: int = 8080,
-    alert_monitor: StandaloneAlertMonitor | None = None,
-    scheduler_token: str = "",
     feedback_webhook_url: str = "",
     feedback_log_path: pathlib.Path | None = None,
     feedback_sender: Callable[[str, dict[str, Any]], bool] | None = None,
@@ -645,8 +515,6 @@ def create_server(
   return YonginHTTPServer(
       (host, port),
       client,
-      alert_monitor=alert_monitor,
-      scheduler_token=scheduler_token,
       feedback_webhook_url=feedback_webhook_url,
       feedback_log_path=feedback_log_path,
       feedback_sender=feedback_sender,
@@ -689,27 +557,6 @@ def main(argv: list[str] | None = None) -> int:
       help="Initial checkSearchMonthNow query param for court list discovery",
   )
   parser.add_argument(
-      "--alert-poll-interval",
-      type=int,
-      default=int(
-          os.environ.get(
-              "YONGIN_ALERT_POLL_INTERVAL", str(DEFAULT_POLL_INTERVAL_SECONDS)
-          )
-      ),
-      help=(
-          "Expected external Cloud Scheduler check interval in seconds "
-          "(display metadata, default: $YONGIN_ALERT_POLL_INTERVAL or 300)"
-      ),
-  )
-  parser.add_argument(
-      "--scheduler-token",
-      default=os.environ.get("YONGIN_SCHEDULER_TOKEN", ""),
-      help=(
-          "Optional shared secret required by POST /check-alerts "
-          "(via X-Scheduler-Token or Authorization: Bearer)"
-      ),
-  )
-  parser.add_argument(
       "--feedback-webhook-url",
       default=os.environ.get("YONGIN_FEEDBACK_WEBHOOK_URL", ""),
       help=(
@@ -743,11 +590,6 @@ def main(argv: list[str] | None = None) -> int:
       max_workers=args.workers,
       custom_courts_path=data_dir / "courts_custom.json",
   )
-  alert_monitor = StandaloneAlertMonitor(
-      client,
-      poll_interval_seconds=args.alert_poll_interval,
-      state_path=data_dir / "alerts_state.json",
-  )
 
   if not args.no_auto_discover:
     def _bg_discover() -> None:
@@ -779,8 +621,6 @@ def main(argv: list[str] | None = None) -> int:
       client,
       host=args.host,
       port=args.port,
-      alert_monitor=alert_monitor,
-      scheduler_token=args.scheduler_token,
       feedback_webhook_url=args.feedback_webhook_url,
       feedback_log_path=data_dir / "feedback_log.jsonl",
   )
@@ -803,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
   display_host = "localhost" if args.host in ("0.0.0.0", "") else args.host
   print(
       f"[yongin-tennis] 서버 실행 중: http://{display_host}:{args.port} "
-      f"(모바일: /m, 알림 체크: POST /check-alerts · 야간 중단 00:10~06:00 KST)",
+      f"(모바일: /m)",
       flush=True,
   )
   try:

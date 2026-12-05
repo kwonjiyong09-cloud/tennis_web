@@ -764,29 +764,5 @@
     }
   }
 
-  window.yonginGetSelection = () => {
-    const avail = getAvailableStartHours();
-    const hours =
-      state.selectedHours.size === 0
-        ? avail
-        : avail.filter((h) => state.selectedHours.has(h));
-    return {
-      dates: Array.from(state.selectedDates).sort(),
-      resveIds: Array.from(state.selectedCourtIds),
-      startHours: hours,
-    };
-  };
-
-  window.yonginRefreshAvailability = (forceRefresh = true) => {
-    if (
-      !state.loading &&
-      state.selectedDates.size > 0 &&
-      state.selectedCourtIds.size > 0
-    ) {
-      return fetchAvailability(Boolean(forceRefresh));
-    }
-    return Promise.resolve();
-  };
-
   init();
 })();

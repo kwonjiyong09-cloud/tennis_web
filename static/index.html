@@ -16,7 +16,6 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/static/styles.css" />
-    <link rel="stylesheet" href="/static/alerts_widget.css" />
     <link rel="stylesheet" href="/static/feedback_widget.css" />
   </head>
   <body>
@@ -38,25 +37,6 @@
           <div id="discoveryPill" class="discovery-pill" role="status">
             <span class="material-symbols-outlined pill-icon">sync</span>
             <span id="discoveryText">코트 목록 불러오는 중…</span>
-          </div>
-
-          <div class="month-mode-group" title="용인시 예약 목록 조회 기준(checkSearchMonthNow)">
-            <button
-              type="button"
-              id="btnMonthDefault"
-              class="mode-btn active"
-              data-month-now="false"
-            >
-              일반 목록
-            </button>
-            <button
-              type="button"
-              id="btnMonthCurrent"
-              class="mode-btn"
-              data-month-now="true"
-            >
-              당월 목록
-            </button>
           </div>
 
           <a href="/m" class="btn btn-tonal" style="text-decoration: none">
@@ -175,8 +155,6 @@
             <button type="button" class="chip-btn" data-hour-preset="morning">새벽·아침</button>
             <button type="button" class="chip-btn" data-hour-preset="day">오전·낮</button>
             <button type="button" class="chip-btn" data-hour-preset="evening">오후·야간</button>
-            <button type="button" class="chip-btn" data-hour-preset="even">짝수시</button>
-            <button type="button" class="chip-btn" data-hour-preset="odd">홀수시</button>
           </div>
 
           <div id="hourGrid" class="hour-grid" role="group" aria-label="시작 시간 선택"></div>
@@ -245,9 +223,6 @@
           </div>
         </div>
 
-        <!-- Browser Alert Manager -->
-        <div id="alertWidgetRoot"></div>
-
         <!-- Status / Error Banners -->
         <div id="discoveryErrorBanner" class="alert-banner warning hidden" role="alert"></div>
         <div id="queryErrorBanner" class="alert-banner error hidden" role="alert"></div>
@@ -276,7 +251,6 @@
     </footer>
 
     <script src="/static/app.js" defer></script>
-    <script src="/static/alerts_widget.js" defer></script>
     <script src="/static/feedback_widget.js" defer></script>
   </body>
 </html>

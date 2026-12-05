@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import io
 import json
 import os
@@ -13,7 +12,6 @@ import unittest
 from urllib import error as urllib_error
 from urllib import request as urllib_request
 
-import alert_manager
 import server
 import yongin_client
 
@@ -479,24 +477,12 @@ class StandaloneServerTest(unittest.TestCase):
       return "<html>ok</html>"
 
     self._client._opener = _FakeOpener(fake_handler)
-    # Use a deterministic KST daytime clock (2026-12-03 10:00:00 KST) so tests
-    # never flake if executed during the 00:10~06:00 KST quiet window.
-    self._clock_ts = [
-        datetime.datetime(
-            2026, 12, 3, 10, 0, 0, tzinfo=yongin_client.KST
-        ).timestamp()
-    ]
-    self._alert_monitor = alert_manager.StandaloneAlertMonitor(
-        self._client,
-        clock=lambda: self._clock_ts[0],
-    )
     self._feedback_log_path = pathlib.Path(self._tmpdir.name) / "feedback.jsonl"
     self._webhook_calls: list[tuple[str, dict]] = []
     self._httpd = server.create_server(
         self._client,
         host="127.0.0.1",
         port=0,
-        alert_monitor=self._alert_monitor,
         feedback_log_path=self._feedback_log_path,
         feedback_sender=lambda url, entry: (
             self._webhook_calls.append((url, entry)) or True
@@ -542,6 +528,12 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertNotIn("customDateInput", html)
     self.assertNotIn("btnModeVenue", html)
     self.assertNotIn("테니스장 요약", html)
+    self.assertNotIn("alertWidgetRoot", html)
+    self.assertNotIn("alerts_widget.js", html)
+    self.assertNotIn("btnMonthDefault", html)
+    self.assertNotIn("btnMonthCurrent", html)
+    self.assertNotIn('data-hour-preset="even"', html)
+    self.assertNotIn('data-hour-preset="odd"', html)
     self.assertIn("data-open-feedback", html)
     self.assertIn("/static/feedback_widget.js", html)
 
@@ -552,16 +544,18 @@ class StandaloneServerTest(unittest.TestCase):
         '<span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>',
         mobile_html,
     )
+    self.assertNotIn("alertWidgetRoot", mobile_html)
+    self.assertNotIn("alerts_widget.js", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
 
-    status, alerts_js = self._req("/static/alerts_widget.js")
-    self.assertEqual(status, 200)
-    self.assertNotIn("window.Notification", alerts_js)
-    self.assertIn("yonginRefreshAvailability", alerts_js)
-    self.assertIn("X-Client-Id", alerts_js)
-    self.assertIn("data-aw-del-ev", alerts_js)
-    self.assertIn("clear-events", alerts_js)
+    # Alert routes and assets are removed (404).
+    status, _ = self._req("/api/alerts")
+    self.assertEqual(status, 404)
+    status, _ = self._req("/check-alerts", method="POST", payload={})
+    self.assertEqual(status, 404)
+    status, _ = self._req("/static/alerts_widget.js")
+    self.assertEqual(status, 404)
 
     status, fb_js = self._req("/static/feedback_widget.js")
     self.assertEqual(status, 200)
@@ -665,261 +659,6 @@ class StandaloneServerTest(unittest.TestCase):
         payload={"dates": [], "resveIds": ["15156"]},
     )
     self.assertEqual(status, 400)
-
-  def test_alert_watch_transition_detection_api(self):
-    # No internal background polling thread exists on StandaloneAlertMonitor.
-    self.assertFalse(hasattr(self._alert_monitor, "start"))
-    self.assertFalse(hasattr(self._alert_monitor, "_thread"))
-
-    # Initial state has 0 watches and 0 events with 5-minute scheduler cadence.
-    status, body = self._req("/api/alerts")
-    self.assertEqual(status, 200)
-    data = json.loads(body)
-    self.assertEqual(data["watches"], [])
-    self.assertEqual(data["pollIntervalSeconds"], 300)
-    self.assertEqual(data["triggerMode"], "scheduler")
-    self.assertEqual(data["quietWindowKst"], "00:10~06:00")
-    self.assertFalse(data["isQuietHours"])
-
-    # Register watch for 16:00 (currently AVAILABLE) and 18:00 (currently BOOKED).
-    status, body = self._req(
-        "/api/alerts/watches",
-        method="POST",
-        payload={
-            "dates": ["2026-12-04"],
-            "resveIds": ["15156"],
-            "startHours": [16, 18],
-        },
-    )
-    self.assertEqual(status, 201)
-    created = json.loads(body)["watch"]
-    watch_id = created["id"]
-    self.assertEqual(created["knownOpenCount"], 1)
-
-    # GET /check-alerts is rejected with 405 Method Not Allowed.
-    status, _ = self._req("/check-alerts", method="GET")
-    self.assertEqual(status, 405)
-
-    # POST /check-alerts with unchanged data -> 0 new events.
-    status, body = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 200)
-    resp = json.loads(body)
-    self.assertEqual(resp["status"], "ok")
-    self.assertFalse(resp["skipped"])
-    self.assertEqual(resp["newEventCount"], 0)
-
-    # Flip 18:00 from BOOKED -> AVAILABLE -> POST /check-alerts triggers 1 new event!
-    opened_payload = {
-        **REAL_SEONGBOK_5_20261204_PAYLOAD,
-        "resveTmList": [
-            {
-                "usageBgnTm": "16:00",
-                "timeContent": "16:00 ~ 18:00",
-                "timeType": "T",
-            },
-            {
-                "usageBgnTm": "18:00",
-                "timeContent": "18:00 ~ 20:00",
-                "timeType": "T",
-            },
-        ],
-    }
-    self._client._opener = _FakeOpener(
-        lambda req: json.dumps(opened_payload)
-        if req.get_method() == "POST"
-        else "<html>ok</html>"
-    )
-    status, body = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 200)
-    resp = json.loads(body)
-    self.assertEqual(resp["status"], "ok")
-    self.assertEqual(resp["newEventCount"], 1)
-    self.assertEqual(resp["newEvents"][0]["slots"][0]["startHour"], 18)
-
-    # Delete watch cleanly.
-    status, body = self._req(f"/api/alerts/watches/{watch_id}", method="DELETE")
-    self.assertEqual(status, 200)
-    self.assertEqual(json.loads(body)["watches"], [])
-
-  def test_per_browser_client_isolation_and_event_deletion(self):
-    hdr_a = {"X-Client-Id": "desktop_browser_aaa"}
-    hdr_b = {"X-Client-Id": "mobile_browser_bbb"}
-
-    # Browser A registers a watch.
-    status, body = self._req(
-        "/api/alerts/watches",
-        method="POST",
-        payload={
-            "dates": ["2026-12-04"],
-            "resveIds": ["15156"],
-            "startHours": [16, 18],
-        },
-        extra_headers=hdr_a,
-    )
-    self.assertEqual(status, 201)
-    watch_a_id = json.loads(body)["watch"]["id"]
-
-    # Browser B sees 0 watches and cannot delete Browser A's watch.
-    status, body = self._req("/api/alerts", extra_headers=hdr_b)
-    self.assertEqual(status, 200)
-    self.assertEqual(json.loads(body)["watches"], [])
-
-    status, _ = self._req(
-        f"/api/alerts/watches/{watch_a_id}",
-        method="DELETE",
-        extra_headers=hdr_b,
-    )
-    self.assertEqual(status, 404)
-
-    # Open 18:00 and trigger global Cloud Scheduler check -> event goes ONLY to Browser A.
-    opened_payload = {
-        **REAL_SEONGBOK_5_20261204_PAYLOAD,
-        "resveTmList": [
-            {
-                "usageBgnTm": "16:00",
-                "timeContent": "16:00 ~ 18:00",
-                "timeType": "T",
-            },
-            {
-                "usageBgnTm": "18:00",
-                "timeContent": "18:00 ~ 20:00",
-                "timeType": "T",
-            },
-        ],
-    }
-    self._client._opener = _FakeOpener(
-        lambda req: json.dumps(opened_payload)
-        if req.get_method() == "POST"
-        else "<html>ok</html>"
-    )
-    status, body = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 200)
-    self.assertEqual(json.loads(body)["newEventCount"], 1)
-
-    status, body_a = self._req("/api/alerts", extra_headers=hdr_a)
-    events_a = json.loads(body_a)["events"]
-    self.assertEqual(len(events_a), 1)
-    event_id = events_a[0]["id"]
-
-    status, body_b = self._req("/api/alerts", extra_headers=hdr_b)
-    self.assertEqual(json.loads(body_b)["events"], [])
-
-    # Browser B cannot delete Browser A's detected event.
-    status, _ = self._req(
-        f"/api/alerts/events/{event_id}",
-        method="DELETE",
-        extra_headers=hdr_b,
-    )
-    self.assertEqual(status, 404)
-
-    # Browser A deletes its detected event cleanly.
-    status, body = self._req(
-        f"/api/alerts/events/{event_id}",
-        method="DELETE",
-        extra_headers=hdr_a,
-    )
-    self.assertEqual(status, 200)
-    self.assertEqual(json.loads(body)["events"], [])
-
-    # Clear all events endpoint succeeds cleanly for Browser A.
-    status, body = self._req(
-        "/api/alerts/events", method="DELETE", extra_headers=hdr_a
-    )
-    self.assertEqual(status, 200)
-    self.assertEqual(json.loads(body)["clearedEventCount"], 0)
-
-  def test_quiet_hours_0010_to_0600_kst_and_scheduler_token(self):
-    # Verify exact KST boundary behavior: 00:10 <= t < 06:00 is disabled.
-    cases = [
-        ((0, 0), False),
-        ((0, 9), False),
-        ((0, 10), True),
-        ((3, 30), True),
-        ((5, 59), True),
-        ((6, 0), False),
-        ((23, 50), False),
-    ]
-    for (hh, mm), expected_quiet in cases:
-      dt = datetime.datetime(
-          2026, 12, 4, hh, mm, 0, tzinfo=yongin_client.KST
-      )
-      self.assertEqual(
-          alert_manager.is_quiet_hours_kst(dt),
-          expected_quiet,
-          f"Failed for {hh:02d}:{mm:02d} KST",
-      )
-
-    # Register a watch during active hours.
-    status, _ = self._req(
-        "/api/alerts/watches",
-        method="POST",
-        payload={
-            "dates": ["2026-12-04"],
-            "resveIds": ["15156"],
-            "startHours": [16, 18],
-        },
-    )
-    self.assertEqual(status, 201)
-
-    # Move clock into 02:30 KST quiet hours and verify zero outbound HTTP calls.
-    post_calls = [0]
-
-    def counting_handler(req: urllib_request.Request) -> str:
-      if req.get_method() == "POST":
-        post_calls[0] += 1
-        return json.dumps(REAL_SEONGBOK_5_20261204_PAYLOAD)
-      return "<html>ok</html>"
-
-    self._client._opener = _FakeOpener(counting_handler)
-    self._clock_ts[0] = datetime.datetime(
-        2026, 12, 4, 2, 30, 0, tzinfo=yongin_client.KST
-    ).timestamp()
-
-    status, body = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 200)
-    resp = json.loads(body)
-    self.assertEqual(resp["status"], "skipped")
-    self.assertTrue(resp["skipped"])
-    self.assertEqual(resp["reason"], "quiet_hours")
-    self.assertEqual(resp["quietWindowKst"], "00:10~06:00")
-    self.assertEqual(post_calls[0], 0)
-
-    # Move clock to 06:00 KST -> active again, outbound check executes.
-    self._clock_ts[0] = datetime.datetime(
-        2026, 12, 4, 6, 0, 0, tzinfo=yongin_client.KST
-    ).timestamp()
-    status, body = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 200)
-    resp = json.loads(body)
-    self.assertEqual(resp["status"], "ok")
-    self.assertFalse(resp["skipped"])
-    self.assertEqual(post_calls[0], 1)
-
-    # Enable scheduler token and verify 401 without token, 200 with header/Bearer.
-    self._httpd.scheduler_token = "secret-cron-token"
-    status, _ = self._req("/check-alerts", method="POST", payload={})
-    self.assertEqual(status, 401)
-    status, _ = self._req(
-        "/check-alerts",
-        method="POST",
-        payload={},
-        extra_headers={"X-Scheduler-Token": "wrong"},
-    )
-    self.assertEqual(status, 401)
-    status, _ = self._req(
-        "/check-alerts",
-        method="POST",
-        payload={},
-        extra_headers={"X-Scheduler-Token": "secret-cron-token"},
-    )
-    self.assertEqual(status, 200)
-    status, _ = self._req(
-        "/check-alerts",
-        method="POST",
-        payload={},
-        extra_headers={"Authorization": "Bearer secret-cron-token"},
-    )
-    self.assertEqual(status, 200)
 
   def test_feedback_endpoint_logging_webhook_honeypot_and_rate_limit(self):
     # Validation: too short / too long rejected with 400.

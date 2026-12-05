@@ -157,46 +157,6 @@
           </div>
 
           <div id="venueList" class="venue-list"></div>
-
-          <details class="custom-court-details">
-            <summary>
-              <span class="material-symbols-outlined">add</span>
-              <span>코트 URL 또는 resveId 직접 추가</span>
-            </summary>
-            <form id="customCourtForm" class="custom-court-form">
-              <input
-                id="customUrlInput"
-                type="text"
-                class="text-input"
-                placeholder="예약 페이지 URL 또는 숫자 resveId (예: 15156)"
-                required
-              />
-              <div class="two-col">
-                <input
-                  id="customVenueInput"
-                  type="text"
-                  class="text-input"
-                  placeholder="테니스장 이름 (선택)"
-                />
-                <input
-                  id="customCourtInput"
-                  type="text"
-                  class="text-input"
-                  placeholder="코트명 (예: 5코트)"
-                />
-              </div>
-              <div class="two-col">
-                <select id="customDistrictInput" class="text-input">
-                  <option value="">자치구 자동 추정</option>
-                  <option value="수지구">수지구</option>
-                  <option value="기흥구">기흥구</option>
-                  <option value="처인구">처인구</option>
-                </select>
-                <button type="submit" class="btn btn-tonal">코트 추가</button>
-              </div>
-              <p id="customCourtMsg" class="form-msg" aria-live="polite"></p>
-            </form>
-          </details>
         </section>
 
         <!-- 3. Time Slots -->

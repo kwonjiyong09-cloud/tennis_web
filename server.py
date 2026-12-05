@@ -415,28 +415,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       self._send_json(payload)
       return
 
-    if path == "/api/courts/custom":
-      url_or_id = str(body.get("urlOrId") or "").strip()
-      if not url_or_id:
-        self._send_error_json(
-            "URL 또는 resveId를 입력해 주세요.", HTTPStatus.BAD_REQUEST
-        )
-        return
-      try:
-        entry = self.server.client.add_custom_court(
-            url_or_id,
-            venue_name=str(body.get("venueName") or ""),
-            court_name=str(body.get("courtName") or ""),
-            district=str(body.get("district") or ""),
-        )
-      except ValueError as exc:
-        self._send_error_json(str(exc), HTTPStatus.BAD_REQUEST)
-        return
-      payload = build_courts_payload(self.server.client)
-      payload["addedCourt"] = entry.to_dict()
-      self._send_json(payload, status=HTTPStatus.CREATED)
-      return
-
     if path == "/api/availability":
       dates = body.get("dates") or []
       resve_ids = body.get("resveIds") or []
@@ -608,23 +586,6 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
         return
       payload = self.server.alert_monitor.get_state()
       payload["deletedWatchId"] = watch_id
-      self._send_json(payload)
-      return
-
-    prefix = "/api/courts/custom/"
-    if parsed.path.startswith(prefix):
-      resve_id = urllib_parse.unquote(parsed.path[len(prefix) :]).strip()
-      if not resve_id:
-        self._send_error_json("resveId가 필요합니다.", HTTPStatus.BAD_REQUEST)
-        return
-      removed = self.server.client.remove_custom_court(resve_id)
-      if not removed:
-        self._send_error_json(
-            "사용자 추가 코트를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND
-        )
-        return
-      payload = build_courts_payload(self.server.client)
-      payload["removedResveId"] = resve_id
       self._send_json(payload)
       return
 

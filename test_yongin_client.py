@@ -537,6 +537,7 @@ class StandaloneServerTest(unittest.TestCase):
     status, html = self._req("/")
     self.assertEqual(status, 200)
     self.assertIn("용인 테니스장 빈자리 모아보기", html)
+    self.assertNotIn("customCourtForm", html)
     self.assertIn("data-open-feedback", html)
     self.assertIn("/static/feedback_widget.js", html)
 
@@ -545,6 +546,11 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("용인 테니스장 빈자리 (모바일)", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
+
+    status, alerts_js = self._req("/static/alerts_widget.js")
+    self.assertEqual(status, 200)
+    self.assertNotIn("window.Notification", alerts_js)
+    self.assertIn("yonginRefreshAvailability", alerts_js)
 
     status, fb_js = self._req("/static/feedback_widget.js")
     self.assertEqual(status, 200)
@@ -606,8 +612,8 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertEqual(status, 200)
     self.assertEqual(json.loads(body)["result"]["discoveredCount"], 1)
 
-    # Add & remove custom court
-    status, body = self._req(
+    # Custom court endpoints are disabled for public users (404)
+    status, _ = self._req(
         "/api/courts/custom",
         method="POST",
         payload={
@@ -616,11 +622,10 @@ class StandaloneServerTest(unittest.TestCase):
             "courtName": "1코트",
         },
     )
-    self.assertEqual(status, 201)
-    self.assertEqual(json.loads(body)["addedCourt"]["district"], "기흥구")
+    self.assertEqual(status, 404)
 
     status, _ = self._req("/api/courts/custom/15999", method="DELETE")
-    self.assertEqual(status, 200)
+    self.assertEqual(status, 404)
 
     # Availability query on real 2026-12-04 payload
     status, body = self._req(

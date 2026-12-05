@@ -763,5 +763,16 @@
     };
   };
 
+  window.yonginRefreshAvailability = (forceRefresh = true) => {
+    if (
+      !state.loading &&
+      state.selectedDates.size > 0 &&
+      state.selectedCourtIds.size > 0
+    ) {
+      return fetchAvailability(Boolean(forceRefresh));
+    }
+    return Promise.resolve();
+  };
+
   init();
 })();

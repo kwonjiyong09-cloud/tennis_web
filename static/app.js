@@ -58,12 +58,6 @@
     btnSelectVisibleCourts: document.getElementById("btnSelectVisibleCourts"),
     btnClearCourts: document.getElementById("btnClearCourts"),
     venueList: document.getElementById("venueList"),
-    customCourtForm: document.getElementById("customCourtForm"),
-    customUrlInput: document.getElementById("customUrlInput"),
-    customVenueInput: document.getElementById("customVenueInput"),
-    customCourtInput: document.getElementById("customCourtInput"),
-    customDistrictInput: document.getElementById("customDistrictInput"),
-    customCourtMsg: document.getElementById("customCourtMsg"),
 
     selectedHourCount: document.getElementById("selectedHourCount"),
     hourHintText: document.getElementById("hourHintText"),
@@ -375,10 +369,6 @@
         const chipsHtml = venue.courts
           .map((c) => {
             const isSel = state.selectedCourtIds.has(c.resveId);
-            const delBtn =
-              c.source === "custom"
-                ? `<span class="court-del-btn" data-delete-court="${escapeHtml(c.resveId)}" title="사용자 추가 코트 삭제"><span class="material-symbols-outlined">close</span></span>`
-                : "";
             return `
               <button
                 type="button"
@@ -388,7 +378,6 @@
                 title="${escapeHtml(c.displayName || c.courtName)} · resveId=${escapeHtml(c.resveId)} · ${escapeHtml(c.scheduleLabel)}"
               >
                 <span>${escapeHtml(c.courtName)}</span>
-                ${delBtn}
               </button>
             `;
           })
@@ -1311,27 +1300,7 @@
       renderVenueList();
     });
 
-    el.venueList.addEventListener("click", async (e) => {
-      const del = e.target.closest("[data-delete-court]");
-      if (del) {
-        e.stopPropagation();
-        const rid = del.getAttribute("data-delete-court");
-        try {
-          const resp = await fetch(`/api/courts/custom/${encodeURIComponent(rid)}`, {
-            method: "DELETE",
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            state.selectedCourtIds.delete(rid);
-            saveSelectedCourts();
-            applyCourtsPayload(data, { initializeDefaults: false });
-          }
-        } catch (_) {
-          // Ignore delete errors
-        }
-        return;
-      }
-
+    el.venueList.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-court-id]");
       if (!chip) return;
       const rid = chip.getAttribute("data-court-id");
@@ -1342,39 +1311,6 @@
       }
       saveSelectedCourts();
       renderVenueList();
-    });
-
-    // Custom court form
-    el.customCourtForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      el.customCourtMsg.classList.remove("is-error");
-      el.customCourtMsg.textContent = "추가하는 중…";
-      try {
-        const resp = await fetch("/api/courts/custom", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            urlOrId: el.customUrlInput.value,
-            venueName: el.customVenueInput.value,
-            courtName: el.customCourtInput.value,
-            district: el.customDistrictInput.value,
-          }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-        if (data.addedCourt && data.addedCourt.resveId) {
-          state.selectedCourtIds.add(data.addedCourt.resveId);
-          saveSelectedCourts();
-        }
-        el.customUrlInput.value = "";
-        el.customVenueInput.value = "";
-        el.customCourtInput.value = "";
-        el.customCourtMsg.textContent = `추가되었습니다 (resveId=${data.addedCourt.resveId}).`;
-        applyCourtsPayload(data, { initializeDefaults: false });
-      } catch (err) {
-        el.customCourtMsg.classList.add("is-error");
-        el.customCourtMsg.textContent = err.message;
-      }
     });
 
     // Hour presets & grid
@@ -1439,6 +1375,17 @@
     resveIds: Array.from(state.selectedCourtIds),
     startHours: Array.from(state.selectedHours).sort((a, b) => a - b),
   });
+
+  window.yonginRefreshAvailability = (forceRefresh = true) => {
+    if (
+      !state.loading &&
+      state.selectedDates.size > 0 &&
+      state.selectedCourtIds.size > 0
+    ) {
+      return runAvailabilityQuery(Boolean(forceRefresh));
+    }
+    return Promise.resolve();
+  };
 
   bindEvents();
   loadCourts(true);

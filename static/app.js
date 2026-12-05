@@ -1028,7 +1028,7 @@
       state.selectedDates.clear();
     } else {
       const dates = getCalendarDates().filter(
-        (d) => d >= today && state.activeWeekdays.has(getWeekdayIndex(d))
+        (d) => d > today && state.activeWeekdays.has(getWeekdayIndex(d))
       );
       state.selectedDates = new Set(dates);
     }
@@ -1051,13 +1051,13 @@
     } else if (preset === "todayTomorrow") {
       state.selectedDates = new Set([today, addDays(today, 1)]);
     } else if (preset === "weekend") {
-      // Select this week's Sat & Sun up to this Sunday (never spilling into next week).
+      // Select this week's Sat & Sun up to this Sunday, excluding today.
       const todayWd = getWeekdayIndex(today);
       const thisWeekend =
         todayWd === 0
-          ? [today]
+          ? []
           : todayWd === 6
-            ? [today, addDays(today, 1)]
+            ? [addDays(today, 1)]
             : [addDays(today, 6 - todayWd), addDays(today, 7 - todayWd)];
       state.selectedDates = new Set(thisWeekend);
     } else if (preset === "weekdays5") {

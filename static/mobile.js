@@ -520,7 +520,7 @@
   function applyWeekdayFilter() {
     const days = getCalendarDays();
     const picked = days
-      .filter((d) => !d.isPast && state.activeWeekdays.has(d.wd))
+      .filter((d) => !d.isPast && !d.isToday && state.activeWeekdays.has(d.wd))
       .map((d) => d.iso);
     state.selectedDates = new Set(picked);
     renderCalendar();

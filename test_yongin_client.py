@@ -660,12 +660,12 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertFalse(hasattr(self._alert_monitor, "start"))
     self.assertFalse(hasattr(self._alert_monitor, "_thread"))
 
-    # Initial state has 0 watches and 0 events with 10-minute scheduler cadence.
+    # Initial state has 0 watches and 0 events with 5-minute scheduler cadence.
     status, body = self._req("/api/alerts")
     self.assertEqual(status, 200)
     data = json.loads(body)
     self.assertEqual(data["watches"], [])
-    self.assertEqual(data["pollIntervalSeconds"], 600)
+    self.assertEqual(data["pollIntervalSeconds"], 300)
     self.assertEqual(data["triggerMode"], "scheduler")
     self.assertEqual(data["quietWindowKst"], "00:10~06:00")
     self.assertFalse(data["isQuietHours"])

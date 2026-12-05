@@ -1,7 +1,7 @@
 """Zero-dependency court availability alert monitor for serverless Cloud Run.
 
 Designed to be triggered externally (e.g., Cloud Scheduler calling
-`POST /check-alerts` every 10 minutes) with `min-instances=0`, without running
+`POST /check-alerts` every 5 minutes) with `min-instances=0`, without running
 an internal background sleep/polling thread. Emits AlertEvent records ONLY when
 a slot newly transitions from BOOKED -> AVAILABLE (preventing repeat alerts for
 already-open slots).
@@ -21,7 +21,7 @@ import uuid
 
 from yongin_client import KST, YonginDirectClient
 
-DEFAULT_POLL_INTERVAL_SECONDS = 600
+DEFAULT_POLL_INTERVAL_SECONDS = 300
 QUIET_START_MINUTE_KST = 10  # 00:10 KST (inclusive)
 QUIET_END_MINUTE_KST = 6 * 60  # 06:00 KST (exclusive; resumes at 06:00)
 QUIET_WINDOW_LABEL_KST = "00:10~06:00"

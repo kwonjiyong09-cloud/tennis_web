@@ -2,8 +2,8 @@
   "use strict";
 
   const SEEN_KEY = "yongin_standalone_seen_alerts_v1";
-  const POLL_MS = 120000;
-  const FRESH_MS = 15 * 60 * 1000;
+  const POLL_MS = 60000;
+  const FRESH_MS = 10 * 60 * 1000;
   const root = document.getElementById("alertWidgetRoot");
   if (!root) return;
 
@@ -13,7 +13,7 @@
     expanded: false,
     watches: [],
     events: [],
-    pollIntervalSeconds: 600,
+    pollIntervalSeconds: 300,
     quietWindowKst: "00:10~06:00",
     isQuietHours: false,
     highlightedEvent: null,
@@ -72,7 +72,7 @@
   function applyStatePayload(data, allowRenew) {
     widgetState.watches = data.watches || [];
     widgetState.events = data.events || [];
-    widgetState.pollIntervalSeconds = data.pollIntervalSeconds || 600;
+    widgetState.pollIntervalSeconds = data.pollIntervalSeconds || 300;
     widgetState.quietWindowKst = data.quietWindowKst || "00:10~06:00";
     widgetState.isQuietHours = Boolean(data.isQuietHours);
 
@@ -131,7 +131,7 @@
       if (!resp.ok) throw new Error(data.error || "감시 등록 실패");
       const mins = Math.max(
         1,
-        Math.round((data.pollIntervalSeconds || 600) / 60)
+        Math.round((data.pollIntervalSeconds || 300) / 60)
       );
       const quiet = data.quietWindowKst || widgetState.quietWindowKst;
       widgetState.msg = `감시 등록 완료! ${mins}분마다 확인해 새 빈자리가 생기면 화면을 자동 갱신합니다. (${quiet} 중단)`;

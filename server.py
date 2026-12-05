@@ -658,7 +658,7 @@ def main(argv: list[str] | None = None) -> int:
       ),
       help=(
           "Expected external Cloud Scheduler check interval in seconds "
-          "(display metadata, default: $YONGIN_ALERT_POLL_INTERVAL or 600)"
+          "(display metadata, default: $YONGIN_ALERT_POLL_INTERVAL or 300)"
       ),
   )
   parser.add_argument(

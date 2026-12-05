@@ -8,7 +8,7 @@
 - **실시간 빈자리 직접 조회**: `POST selectRegistTimeByChosenDateFcltyRceptResveApply.do`
 - **Cloud Run 최소 비용 알림 구조 (`min-instances=0` + Cloud Scheduler)**:
   - 서버 내부 백그라운드 `while`/`sleep` 루프 제거
-  - **Cloud Scheduler(월 3개 작업 무료)**가 10분마다 `POST /check-alerts` 호출
+  - **Cloud Scheduler(월 3개 작업 무료)**가 5분마다 `POST /check-alerts` 호출
   - **야간 `00:10 ~ 06:00` KST 자동 중단** (스케줄러 + 서버 양쪽에서 이중 차단, 야간 Cloud Run 호출 0건)
 
 ---
@@ -31,7 +31,7 @@ python3 server.py
 | `PORT` | `--port` | `8080` | 바인딩 포트 (Cloud Run 자동 주입) |
 | `YONGIN_WORKERS` | `--workers` | `4` | 용인시 서버 동시 요청 수 (`1..6`) |
 | `YONGIN_CACHE_TTL` | `--cache-ttl` | `45` | `(날짜, 코트)`별 캐시 유지 시간(초) |
-| `YONGIN_ALERT_POLL_INTERVAL` | `--alert-poll-interval` | `600` | UI 표시용 알림 확인 주기(초, 기본 10분) |
+| `YONGIN_ALERT_POLL_INTERVAL` | `--alert-poll-interval` | `300` | UI 표시용 알림 확인 주기(초, 기본 5분) |
 | `YONGIN_SCHEDULER_TOKEN` | `--scheduler-token` | _(비어 있음)_ | 설정 시 `POST /check-alerts`에 `X-Scheduler-Token` 또는 `Authorization: Bearer` 필수 |
 | `YONGIN_FEEDBACK_WEBHOOK_URL` | `--feedback-webhook-url` | _(비어 있음)_ | 설정 시 사용자 피드백(`POST /api/feedback`)을 Discord 또는 Slack 웹훅으로 실시간 전달 |
 | `YONGIN_DATA_DIR` | `--data-dir` | 앱 경로 (`/app/data` in Docker) | 런타임 상태 파일 저장 디렉터리 |
@@ -89,15 +89,15 @@ git push -u origin main
 
 ---
 
-### Step 2. Cloud Scheduler 10분 주기 설정 (`00:10~06:00` KST 중단)
+### Step 2. Cloud Scheduler 5분 주기 설정 (`00:10~06:00` KST 중단)
 
-Cloud Scheduler는 결제 계정당 **월 3개 작업까지 무료**입니다. 아래 2개 작업(또는 1번 작업만)을 등록하면 `06:00 ~ 00:00` 동안 10분마다 `POST /check-alerts`를 호출하고, **`00:10 ~ 05:59` KST에는 호출 자체가 발생하지 않습니다.** (또한 서버 코드에서도 `00:10 ~ 06:00` KST 요청은 외부 조회 없이 즉시 스킵합니다.)
+Cloud Scheduler는 결제 계정당 **월 3개 작업까지 무료**입니다. 아래 2개 작업(또는 1번 작업만)을 등록하면 `06:00 ~ 00:00` 동안 5분마다 `POST /check-alerts`를 호출하고, **`00:10 ~ 05:59` KST에는 호출 자체가 발생하지 않습니다.** (또한 서버 코드에서도 `00:10 ~ 06:00` KST 요청은 외부 조회 없이 즉시 스킵합니다.)
 
 ```bash
-# 1) 06:00 ~ 23:50 매 10분 실행 (Asia/Seoul)
+# 1) 06:00 ~ 23:55 매 5분 실행 (Asia/Seoul)
 gcloud scheduler jobs create http yongin-tennis-alert-day \
   --location asia-northeast3 \
-  --schedule "*/10 6-23 * * *" \
+  --schedule "*/5 6-23 * * *" \
   --time-zone "Asia/Seoul" \
   --uri "https://<YOUR_CLOUD_RUN_URL>/check-alerts" \
   --http-method POST

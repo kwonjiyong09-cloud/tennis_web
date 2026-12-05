@@ -30,7 +30,7 @@ Default region: asia-northeast3 (Seoul)
 
 Options:
   --setup-scheduler          Create/update Cloud Scheduler jobs (free tier: 3 jobs/month)
-                             calling POST /check-alerts every 10 minutes from 06:00~00:00 KST
+                             calling POST /check-alerts every 5 minutes from 06:00~00:00 KST
                              (disabled during 00:10~06:00 KST).
   --scheduler-token=SECRET   Optional shared token for X-Scheduler-Token on POST /check-alerts.
   --service=NAME             Cloud Run service name (default: yongin-tennis)
@@ -45,7 +45,7 @@ EOF
   esac
 done
 
-ENV_VARS="YONGIN_ALERT_POLL_INTERVAL=600"
+ENV_VARS="YONGIN_ALERT_POLL_INTERVAL=300"
 if [[ -n "$SCHEDULER_TOKEN" ]]; then
   ENV_VARS="${ENV_VARS},YONGIN_SCHEDULER_TOKEN=${SCHEDULER_TOKEN}"
 fi
@@ -103,8 +103,8 @@ if [[ "$SETUP_SCHEDULER" == "true" ]]; then
   echo "Setting up Cloud Scheduler jobs in ${REGION} (disabled 00:10~06:00 KST)..."
   upsert_scheduler_job \
     "${SERVICE_NAME}-alert-day" \
-    "*/10 6-23 * * *" \
-    "Check Yongin tennis alerts every 10 min (06:00-23:50 KST)"
+    "*/5 6-23 * * *" \
+    "Check Yongin tennis alerts every 5 min (06:00-23:55 KST)"
   upsert_scheduler_job \
     "${SERVICE_NAME}-alert-midnight" \
     "0 0 * * *" \
@@ -118,7 +118,7 @@ else
   echo "Or run manually:"
   echo "  gcloud scheduler jobs create http ${SERVICE_NAME}-alert-day \\"
   echo "    --location ${REGION} \\"
-  echo "    --schedule '*/10 6-23 * * *' \\"
+  echo "    --schedule '*/5 6-23 * * *' \\"
   echo "    --time-zone 'Asia/Seoul' \\"
   echo "    --uri '${CHECK_URL}' \\"
   echo "    --http-method POST"

@@ -75,6 +75,8 @@
     listSortControls: document.getElementById("listSortControls"),
     btnSortTime: document.getElementById("btnSortTime"),
     btnSortVenue: document.getElementById("btnSortVenue"),
+    btnCopyAvailable: document.getElementById("btnCopyAvailable"),
+    btnCopyAvailableText: document.getElementById("btnCopyAvailableText"),
 
     discoveryErrorBanner: document.getElementById("discoveryErrorBanner"),
     queryErrorBanner: document.getElementById("queryErrorBanner"),
@@ -555,6 +557,88 @@
     }
   }
 
+  function buildKakaoAvailableText(res) {
+    const openSlots = (res?.slots || []).filter((s) => s.status === "AVAILABLE");
+    if (!openSlots.length) return "";
+
+    const byDate = new Map();
+    for (const s of openSlots) {
+      if (!byDate.has(s.date)) byDate.set(s.date, new Map());
+      const courtMap = byDate.get(s.date);
+      const key = `${s.venueName}|${s.courtName}|${s.resveId}`;
+      if (!courtMap.has(key)) {
+        courtMap.set(key, {
+          label: s.displayName || `${s.venueName} ${s.courtName}`,
+          times: [],
+          bookingUrl: s.bookingUrl || "",
+        });
+      }
+      const range = (s.timeRange || "").replace(/\s*~\s*/, "~");
+      courtMap.get(key).times.push(range);
+    }
+
+    const lines = [`🎾 용인 테니스장 빈자리 (총 ${openSlots.length}건)`];
+    for (const [dateIso, courtMap] of byDate.entries()) {
+      const dt = parseIsoDate(dateIso);
+      const m = dt.getUTCMonth() + 1;
+      const d = dt.getUTCDate();
+      const wd = WEEKDAYS_KO[dt.getUTCDay()];
+      lines.push("", `📅 ${m}/${d}(${wd})`);
+      for (const info of courtMap.values()) {
+        lines.push(`• ${info.label}: ${info.times.join(", ")}`);
+        if (info.bookingUrl) {
+          lines.push(`  ${info.bookingUrl}`);
+        }
+      }
+    }
+    lines.push("", `👉 전체 조회: ${window.location.origin}/`);
+    return lines.join("\n");
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to execCommand fallback
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  let copyResetTimer = null;
+
+  async function handleCopyAvailableSlots() {
+    const text = buildKakaoAvailableText(state.lastResponse);
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    if (!el.btnCopyAvailable || !el.btnCopyAvailableText) return;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    el.btnCopyAvailable.classList.toggle("copied", ok);
+    el.btnCopyAvailableText.textContent = ok ? "복사됨 ✓" : "복사 실패";
+    copyResetTimer = setTimeout(() => {
+      el.btnCopyAvailable.classList.remove("copied");
+      el.btnCopyAvailableText.textContent = "빈자리 복사";
+      copyResetTimer = null;
+    }, 2000);
+  }
+
   function renderResults() {
     const res = state.lastResponse;
     renderSlotDetailBar();
@@ -572,6 +656,7 @@
       el.kpiAvailable.textContent = "-";
       el.kpiScope.textContent = `${state.selectedDates.size}일 · ${state.selectedCourtIds.size}코트`;
       el.kpiFetchedAt.textContent = "-";
+      if (el.btnCopyAvailable) el.btnCopyAvailable.disabled = true;
       el.queryErrorBanner.classList.add("hidden");
       el.resultsRoot.innerHTML = `
         <div class="empty-state">
@@ -584,6 +669,9 @@
     }
 
     el.kpiAvailable.textContent = `${res.availableSlotCount}개`;
+    if (el.btnCopyAvailable) {
+      el.btnCopyAvailable.disabled = !(res.availableSlotCount > 0);
+    }
     el.kpiScope.textContent = `${(res.queriedDates || []).length}일 · ${state.selectedCourtIds.size}코트`;
     const fetchedTime = res.fetchedAtIso ? res.fetchedAtIso.slice(11, 19) : "-";
     el.kpiFetchedAt.textContent = fetchedTime;
@@ -1256,8 +1344,17 @@
       state.listSort = "venue";
       renderResults();
     });
+    if (el.btnCopyAvailable) {
+      el.btnCopyAvailable.addEventListener("click", handleCopyAvailableSlots);
+    }
   }
 
   bindEvents();
   loadCourts(true);
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
 })();

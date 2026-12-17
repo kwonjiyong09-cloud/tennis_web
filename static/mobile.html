@@ -27,6 +27,12 @@
       property="og:url"
       content="https://yongin-tennis-975243734374.asia-northeast3.run.app/m"
     />
+    <meta name="theme-color" content="#15803d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="용인 테니스" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png" />
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -45,7 +51,7 @@
           <span class="m-brand-title">용인 테니스장 빈자리</span>
         </a>
         <div class="m-header-links">
-          <a class="m-top-pill" href="/">PC 보기</a>
+          <a class="m-top-pill" href="/?view=pc">PC 보기</a>
           <a
             class="m-top-pill"
             href="https://publicsports.yongin.go.kr"
@@ -65,6 +71,15 @@
           <span id="mSyncStamp" class="m-sync-stamp"></span>
         </div>
         <div class="m-status-right">
+          <button
+            type="button"
+            id="mCopyBtn"
+            class="m-copy-btn"
+            disabled
+            title="빈자리를 카카오톡 공유용 텍스트로 복사"
+          >
+            복사
+          </button>
           <button
             type="button"
             id="mOnlyOpenBtn"

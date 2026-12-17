@@ -50,6 +50,20 @@ TENNIS_LIST_URL_TEMPLATE = (
     "&checkSearchMonthNow={check_now}&searchResveType={resve_type}"
     "&searchFcltyFieldNm=ITEM_01&pageIndex={page_index}"
 )
+EXTRA_FACILITY_LIST_URL_TEMPLATE = (
+    f"{YONGIN_BASE_URL}/publicsports/sports/"
+    "selectFcltyRceptResveListU.do?key={key_param}&pageUnit=8"
+    "&checkSearchMonthNow={check_now}&searchResveType={resve_type}"
+    "&searchFcltyGu={fclty_gu}&searchFcltyFieldNm={field_nm}"
+    "&pageIndex={page_index}"
+)
+# Extra non-ITEM_01 lists to scan for tracked multipurpose tennis courts
+# (e.g. 수지구 배수지공원 다목적구장, ITEM_09). RESIDENTRESVE is scanned before
+# GNRLRESVE so if both exist for the same month, GNRLRESVE takes precedence.
+_EXTRA_FACILITY_DISCOVERY_SPECS: tuple[tuple[str, str, str, str], ...] = (
+    ("4290", "RESIDENTRESVE", "BALCGU", "ITEM_09"),
+    ("4292", "GNRLRESVE", "BALCGU", "ITEM_09"),
+)
 NAVER_MAP_BASE_URL = "https://map.naver.com/p/search/"
 
 USER_AGENT = (
@@ -74,6 +88,8 @@ _ONCLICK_ID_RE = re.compile(
 )
 _FCLTY_GU_RE = re.compile(r"searchFcltyGu=([A-Z0-9_]+)")
 _RESVE_TYPE_RE = re.compile(r"searchResveType=([A-Z0-9_]+)")
+_KEY_PARAM_RE = re.compile(r"[?&]key=(\d+)")
+_FIELD_NM_RE = re.compile(r"searchFcltyFieldNm=([A-Z0-9_]+)")
 _TRAILING_LOCATION_RE = re.compile(
     r"\s*(?P<district>수지구|기흥구|처인구)\s*,\s*(?P<dong>\S+(?:\s+\S+)?)\s*$"
 )
@@ -409,6 +425,11 @@ def split_venue_and_court(raw_title: str, resve_id: str) -> tuple[str, str]:
   clean_display, _ = clean_yongin_title(raw_title)
   base = _TRAILING_MONTH_RE.sub("", clean_display).strip()
 
+  # Normalize tracked multipurpose tennis venue so monthly discoveries match
+  # the canonical seed court physical_key ("수지구", "배수지공원 다목적구장", "단독코트").
+  if "배수지공원" in base and "다목적" in base:
+    return "배수지공원 다목적구장", "단독코트"
+
   zone_match = _ZONE_PAREN_COURT_RE.match(base)
   if zone_match:
     venue = zone_match.group("venue").strip(" -·_")
@@ -727,11 +748,13 @@ class _CardHtmlParser(HTMLParser):
 
   def __init__(self) -> None:
     super().__init__()
-    self.entries: list[tuple[str, str, str, str, str]] = []
+    self.entries: list[tuple[str, str, str, str, str, str, str]] = []
     # Track link-level capture.
     self._link_resve_id: str | None = None
     self._link_gu: str = ""
-    self._link_type: str = "GNRLRESVE"
+    self._link_type: str = ""
+    self._link_key: str = ""
+    self._link_field: str = ""
     self._link_title_attr: str = ""
     self._link_texts: list[str] = []
     # Track container (`li`/`tr`/`article`) fallback when link text is generic
@@ -742,7 +765,7 @@ class _CardHtmlParser(HTMLParser):
     self._container_headings: list[str] = []
     self._container_reserve_titles: list[str] = []
     self._container_positions: list[str] = []
-    self._container_ids: list[tuple[str, str, str]] = []
+    self._container_ids: list[tuple[str, str, str, str, str]] = []
     self._in_heading: bool = False
     self._reserve_title_depth: int = 0
     self._reserve_position_depth: int = 0
@@ -758,7 +781,9 @@ class _CardHtmlParser(HTMLParser):
     self._reserve_title_depth = 0
     self._reserve_position_depth = 0
 
-  def _extract_id(self, attrs: dict[str, str | None]) -> tuple[str | None, str, str]:
+  def _extract_id(
+      self, attrs: dict[str, str | None]
+  ) -> tuple[str | None, str, str, str, str]:
     href = attrs.get("href") or ""
     onclick = attrs.get("onclick") or ""
     data_id = attrs.get("data-resve-id") or attrs.get("data-id") or ""
@@ -768,13 +793,17 @@ class _CardHtmlParser(HTMLParser):
       m = _ONCLICK_ID_RE.search(combined)
     resve_id = m.group(1) if m else (data_id if data_id.isdigit() else None)
     if not resve_id:
-      return None, "", "GNRLRESVE"
+      return None, "", "", "", ""
     gu_m = _FCLTY_GU_RE.search(combined)
     type_m = _RESVE_TYPE_RE.search(combined)
+    key_m = _KEY_PARAM_RE.search(combined)
+    field_m = _FIELD_NM_RE.search(combined)
     return (
         resve_id,
         gu_m.group(1) if gu_m else "",
-        type_m.group(1) if type_m else "GNRLRESVE",
+        type_m.group(1) if type_m else "",
+        key_m.group(1) if key_m else "",
+        field_m.group(1) if field_m else "",
     )
 
   def handle_starttag(
@@ -788,14 +817,14 @@ class _CardHtmlParser(HTMLParser):
     # so text from any outer layout/filter <li> can never leak into a card.
     if tag == "li" and "reserve_box_item" in cls_tokens:
       self._reset_container(tag)
-      rid, gu, rtype = self._extract_id(attr_map)
+      rid, gu, rtype, key_param, field_nm = self._extract_id(attr_map)
       if rid:
-        self._container_ids.append((rid, gu, rtype))
+        self._container_ids.append((rid, gu, rtype, key_param, field_nm))
     elif self._container_depth == 0 and tag in ("li", "tr", "article"):
       self._reset_container(tag)
-      rid, gu, rtype = self._extract_id(attr_map)
+      rid, gu, rtype, key_param, field_nm = self._extract_id(attr_map)
       if rid:
-        self._container_ids.append((rid, gu, rtype))
+        self._container_ids.append((rid, gu, rtype, key_param, field_nm))
     elif self._container_depth > 0 and tag == self._container_tag:
       self._container_depth += 1
 
@@ -818,19 +847,21 @@ class _CardHtmlParser(HTMLParser):
       self._in_heading = True
 
     if tag in ("a", "button"):
-      rid, gu, rtype = self._extract_id(attr_map)
+      rid, gu, rtype, key_param, field_nm = self._extract_id(attr_map)
       if rid:
         self._link_resve_id = rid
         self._link_gu = gu
         self._link_type = rtype
+        self._link_key = key_param
+        self._link_field = field_nm
         self._link_title_attr = (attr_map.get("title") or "").strip()
         self._link_texts = []
         if self._container_depth > 0:
-          self._container_ids.append((rid, gu, rtype))
+          self._container_ids.append((rid, gu, rtype, key_param, field_nm))
     elif tag == "div" and self._container_depth > 0:
-      rid, gu, rtype = self._extract_id(attr_map)
+      rid, gu, rtype, key_param, field_nm = self._extract_id(attr_map)
       if rid:
-        self._container_ids.append((rid, gu, rtype))
+        self._container_ids.append((rid, gu, rtype, key_param, field_nm))
     elif tag == "img" and self._link_resve_id:
       alt = (attr_map.get("alt") or "").strip()
       if alt:
@@ -866,9 +897,15 @@ class _CardHtmlParser(HTMLParser):
       context = " ".join(self._container_texts) if self._container_depth > 0 else joined
       cleaned_joined, _ = clean_yongin_title(joined)
       if cleaned_joined and joined not in _SKIP_LINK_TEXTS:
-        self.entries.append(
-            (self._link_resve_id, self._link_gu, self._link_type, joined, context)
-        )
+        self.entries.append((
+            self._link_resve_id,
+            self._link_gu,
+            self._link_type,
+            self._link_key,
+            self._link_field,
+            joined,
+            context,
+        ))
       self._link_resve_id = None
       self._link_texts = []
       self._link_title_attr = ""
@@ -898,8 +935,10 @@ class _CardHtmlParser(HTMLParser):
                 cand if not best_heading else _choose_best_title(best_heading, cand)
             )
         if best_heading:
-          for rid, gu, rtype in self._container_ids:
-            self.entries.append((rid, gu, rtype, best_heading, context))
+          for rid, gu, rtype, key_param, field_nm in self._container_ids:
+            self.entries.append(
+                (rid, gu, rtype, key_param, field_nm, best_heading, context)
+            )
         self._container_ids = []
         self._container_texts = []
         self._container_headings = []
@@ -933,35 +972,68 @@ def parse_tennis_list_html(
     html: str,
     *,
     check_search_month_now: str = "false",
+    default_fclty_field_nm: str = "ITEM_01",
+    default_resve_type: str = "GNRLRESVE",
+    default_key_param: str = "4292",
+    default_fclty_gu: str = "",
 ) -> list[CourtEntry]:
   """Parses publicsports.yongin.go.kr tennis list HTML into CourtEntry objects."""
   parser = _CardHtmlParser()
   parser.feed(html)
 
-  best_by_id: dict[str, tuple[str, str, str, str]] = {}
-  for resve_id, fclty_gu, resve_type, raw_title, context in parser.entries:
+  best_by_id: dict[str, tuple[str, str, str, str, str, str]] = {}
+  for (
+      resve_id,
+      fclty_gu,
+      resve_type,
+      key_param,
+      field_nm,
+      raw_title,
+      context,
+  ) in parser.entries:
     if raw_title in _SKIP_LINK_TEXTS:
       continue
     prev = best_by_id.get(resve_id)
     if prev is None:
-      best_by_id[resve_id] = (fclty_gu, resve_type, raw_title, context)
+      best_by_id[resve_id] = (
+          fclty_gu,
+          resve_type,
+          key_param,
+          field_nm,
+          raw_title,
+          context,
+      )
     else:
-      best_title = _choose_best_title(prev[2], raw_title)
+      best_title = _choose_best_title(prev[4], raw_title)
       best_by_id[resve_id] = (
           prev[0] or fclty_gu,
           prev[1] or resve_type,
+          prev[2] or key_param,
+          prev[3] or field_nm,
           best_title,
-          prev[3] if len(prev[3]) >= len(context) else context,
+          prev[5] if len(prev[5]) >= len(context) else context,
       )
 
   courts: list[CourtEntry] = []
-  for resve_id, (fclty_gu, resve_type, raw_title, context) in best_by_id.items():
+  for resve_id, (
+      fclty_gu,
+      resve_type,
+      key_param,
+      field_nm,
+      raw_title,
+      context,
+  ) in best_by_id.items():
     display_name, extracted_district = clean_yongin_title(raw_title)
     venue_name, court_name = split_venue_and_court(raw_title, resve_id)
     district = extracted_district or infer_district(
-        f"{raw_title} {context}", fclty_gu
+        f"{raw_title} {context}", fclty_gu or default_fclty_gu
     )
-    resolved_gu = fclty_gu or GU_CODE_BY_DISTRICT.get(district, "")
+    resolved_gu = (
+        fclty_gu or default_fclty_gu or GU_CODE_BY_DISTRICT.get(district, "")
+    )
+    resolved_type = resve_type or default_resve_type
+    resolved_key = key_param or default_key_param
+    resolved_field = field_nm or default_fclty_field_nm
     valid_hours, schedule_label = infer_schedule_hours(venue_name)
     surface_label = infer_surface_label(venue_name, court_name, context)
     usage_month = extract_usage_month(raw_title, context)
@@ -974,12 +1046,14 @@ def parse_tennis_list_html(
             display_name=display_name,
             surface_label=surface_label,
             fclty_gu=resolved_gu,
-            resve_type=resve_type,
+            fclty_field_nm=resolved_field,
+            resve_type=resolved_type,
             check_search_month_now=check_search_month_now,
             valid_start_hours=valid_hours,
             schedule_label=schedule_label,
             source="discovered",
             usage_month=usage_month,
+            key_param=resolved_key,
         )
     )
   return courts
@@ -1202,16 +1276,22 @@ class YonginDirectClient:
       max_pages: int = 16,
       check_search_month_now: str = "false",
       replace_discovered: bool = True,
+      include_extra_facilities: bool = True,
   ) -> dict[str, Any]:
     """Auto-discovers all active Yongin tennis courts across pageIndex=1..N.
 
-    Matches the official pagination URL:
-    selectFcltyRceptResveListU.do?key=4292&pageUnit=8&checkSearchMonthNow=false
-    &searchResveType=GNRLRESVE&searchFcltyFieldNm=ITEM_01&pageIndex=1..13+
+    Scans both:
+    - ITEM_01 (paid tennis courts):
+      selectFcltyRceptResveListU.do?key=4292&pageUnit=8&checkSearchMonthNow=false
+      &searchResveType=GNRLRESVE&searchFcltyFieldNm=ITEM_01&pageIndex=1..13+
+    - Tracked ITEM_09 multipurpose courts (e.g. 수지구 배수지공원 다목적구장)
+      under RESIDENTRESVE (key=4290) and GNRLRESVE (key=4292), filtered strictly
+      to tracked non-ITEM_01 seed physical keys so unrelated sports courts are
+      never added.
 
-    When multiple months (e.g. `_12월` and `_01월`) exist for the same physical
-    court, stores each month's `resveId` in `_monthly_courts` so the UI shows
-    each physical court once while date queries automatically route to the
+    When multiple months (e.g. `_12월`, `_01월`, `_02월`) exist for the same
+    physical court, stores each month's `resveId` in `_monthly_courts` so the UI
+    shows each physical court once while date queries automatically route to the
     exact month's `resveId` and booking URL.
     """
     check_now = "true" if str(check_search_month_now).lower() == "true" else "false"
@@ -1219,6 +1299,13 @@ class YonginDirectClient:
     discovered_entries: dict[str, CourtEntry] = {}
     pages_scanned = 0
     errors: list[str] = []
+    list_headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": (
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ),
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+    }
 
     try:
       for page_index in range(1, max_pages + 1):
@@ -1227,16 +1314,7 @@ class YonginDirectClient:
             resve_type="GNRLRESVE",
             check_now=check_now,
         )
-        req = urllib_request.Request(
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Accept": (
-                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-                ),
-                "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
-            },
-        )
+        req = urllib_request.Request(url, headers=list_headers)
         try:
           with self._opener.open(req, timeout=self._timeout) as resp:
             html = resp.read().decode("utf-8", errors="replace")
@@ -1256,6 +1334,49 @@ class YonginDirectClient:
 
         for entry in new_on_page:
           discovered_entries[entry.resve_id] = entry
+
+      # Auto-discover monthly resveIds for tracked non-ITEM_01 facilities
+      # (e.g. 배수지공원 다목적구장, ITEM_09) so future months work automatically.
+      if include_extra_facilities:
+        tracked_extra_keys = {
+            c.physical_key for c in SEED_COURTS if c.fclty_field_nm != "ITEM_01"
+        }
+        extra_max_pages = min(max_pages, 4)
+        for key_param, resve_type, fclty_gu, field_nm in _EXTRA_FACILITY_DISCOVERY_SPECS:
+          seen_in_spec: set[str] = set()
+          for page_index in range(1, extra_max_pages + 1):
+            extra_url = EXTRA_FACILITY_LIST_URL_TEMPLATE.format(
+                key_param=key_param,
+                check_now=check_now,
+                resve_type=resve_type,
+                fclty_gu=fclty_gu,
+                field_nm=field_nm,
+                page_index=page_index,
+            )
+            req = urllib_request.Request(extra_url, headers=list_headers)
+            try:
+              with self._opener.open(req, timeout=self._timeout) as resp:
+                html = resp.read().decode("utf-8", errors="replace")
+            except (urllib_error.URLError, TimeoutError, OSError):
+              break
+
+            parsed_extra = parse_tennis_list_html(
+                html,
+                check_search_month_now=check_now,
+                default_fclty_field_nm=field_nm,
+                default_resve_type=resve_type,
+                default_key_param=key_param,
+                default_fclty_gu=fclty_gu,
+            )
+            new_spec_entries = [
+                e for e in parsed_extra if e.resve_id not in seen_in_spec
+            ]
+            if not new_spec_entries:
+              break
+            for entry in new_spec_entries:
+              seen_in_spec.add(entry.resve_id)
+              if entry.physical_key in tracked_extra_keys:
+                discovered_entries[entry.resve_id] = entry
 
       if discovered_entries:
         with self._courts_lock:

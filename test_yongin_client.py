@@ -495,12 +495,97 @@ class DirectClientTest(unittest.TestCase):
     client = yongin_client.YonginDirectClient()
     client._opener = _FakeOpener(fake_handler)
 
-    res = client.discover_courts(max_pages=12, check_search_month_now="false")
+    res = client.discover_courts(
+        max_pages=12,
+        check_search_month_now="false",
+        include_extra_facilities=False,
+    )
     self.assertEqual(res["discoveredCount"], 48)
     self.assertEqual(res["pagesScanned"], 7)  # Scanned 1..6 + detected repeat on 7
     self.assertEqual(res["error"], "")
     # 48 discovered + 48 seed courts (disjoint IDs here)
     self.assertEqual(len(client.list_courts()), 48 + len(yongin_client.SEED_COURTS))
+
+  def test_item09_baesuji_monthly_auto_discovery_and_filtering(self):
+    seen_post_bodies: list[str] = []
+
+    def fake_handler(req: urllib_request.Request) -> str:
+      if req.get_method() == "POST":
+        seen_post_bodies.append((req.data or b"").decode("utf-8"))
+        return json.dumps(REAL_SEONGBOK_5_20261204_PAYLOAD)
+      url = req.full_url
+      if "searchFcltyFieldNm=ITEM_01" in url:
+        return "<ul></ul>"
+      if "searchFcltyFieldNm=ITEM_09" in url and "RESIDENTRESVE" in url:
+        return """
+        <ul class="reserve_box_list">
+          <li class="reserve_box_item">
+            <div class="reserve_con">
+              <div class="reserve_title">
+                [무료]배수지공원 다목적구장_02월
+                <div class="reserve_position">수지구, 성복동</div>
+              </div>
+              <ul class="bu"><li>이용기간 : 2027-02-01 ~ 2027-02-28</li></ul>
+              <a href="./selectFcltyRceptResveViewU.do?key=4290&amp;resveId=15901&amp;searchResveType=RESIDENTRESVE&amp;searchFcltyGu=BALCGU&amp;searchFcltyFieldNm=ITEM_09">상세보기</a>
+            </div>
+          </li>
+          <li class="reserve_box_item">
+            <div class="reserve_con">
+              <div class="reserve_title">
+                [무료]상현 족구 다목적구장_02월
+                <div class="reserve_position">수지구, 상현동</div>
+              </div>
+              <ul class="bu"><li>이용기간 : 2027-02-01 ~ 2027-02-28</li></ul>
+              <a href="./selectFcltyRceptResveViewU.do?key=4290&amp;resveId=15999&amp;searchResveType=RESIDENTRESVE&amp;searchFcltyGu=BALCGU&amp;searchFcltyFieldNm=ITEM_09">상세보기</a>
+            </div>
+          </li>
+        </ul>
+        """
+      if "searchFcltyFieldNm=ITEM_09" in url and "GNRLRESVE" in url:
+        return """
+        <ul class="reserve_box_list">
+          <li class="reserve_box_item">
+            <div class="reserve_con">
+              <div class="reserve_title">
+                [무료]배수지공원 다목적구장_03월
+                <div class="reserve_position">수지구, 성복동</div>
+              </div>
+              <ul class="bu"><li>이용기간 : 2027-03-01 ~ 2027-03-31</li></ul>
+              <a href="./selectFcltyRceptResveViewU.do?key=4292&amp;resveId=16102&amp;searchResveType=GNRLRESVE&amp;searchFcltyGu=BALCGU&amp;searchFcltyFieldNm=ITEM_09">상세보기</a>
+            </div>
+          </li>
+        </ul>
+        """
+      return "<html>ok</html>"
+
+    client = yongin_client.YonginDirectClient()
+    client._opener = _FakeOpener(fake_handler)
+    client.discover_courts(max_pages=2)
+
+    # Unrelated ITEM_09 facility (15999) is ignored; sidebar court count stays 49.
+    all_courts = client.list_courts()
+    self.assertEqual(len(all_courts), len(yongin_client.SEED_COURTS))
+    self.assertFalse(any(c.resve_id == "15999" for c in all_courts))
+
+    # Query Feb & Mar for canonical 배수지공원 다목적구장 (15162) -> routes automatically!
+    avail = client.query_availability(
+        dates=["2027-02-10", "2027-03-10"],
+        resve_ids=["15162"],
+        only_available=True,
+    )
+    self.assertTrue(any("dateVal=20270210&resveId=15901" in b for b in seen_post_bodies))
+    self.assertTrue(any("dateVal=20270310&resveId=16102" in b for b in seen_post_bodies))
+
+    by_date = {s["date"]: s for s in avail["slots"]}
+    self.assertIn("resveId=15901", by_date["2027-02-10"]["bookingUrl"])
+    self.assertIn("key=4290", by_date["2027-02-10"]["bookingUrl"])
+    self.assertIn("searchResveType=RESIDENTRESVE", by_date["2027-02-10"]["bookingUrl"])
+    self.assertIn("searchFcltyFieldNm=ITEM_09", by_date["2027-02-10"]["bookingUrl"])
+
+    self.assertIn("resveId=16102", by_date["2027-03-10"]["bookingUrl"])
+    self.assertIn("key=4292", by_date["2027-03-10"]["bookingUrl"])
+    self.assertIn("searchResveType=GNRLRESVE", by_date["2027-03-10"]["bookingUrl"])
+    self.assertIn("searchFcltyFieldNm=ITEM_09", by_date["2027-03-10"]["bookingUrl"])
 
   def test_ttl_cache_force_refresh_and_session_retry(self):
     now = [100.0]
@@ -652,6 +737,9 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("nmap://search?query=", html)
     self.assertIn("https://weather.naver.com/compare/02465106", html)
     self.assertNotIn("vd-resve-link", html)
+    self.assertIn('id="btnCopyAvailable"', html)
+    self.assertIn('rel="manifest" href="/manifest.webmanifest"', html)
+    self.assertIn('href="/m?view=mobile"', html)
 
     status, mobile_html = self._req("/m")
     self.assertEqual(status, 200)
@@ -670,6 +758,35 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertNotIn("m-vg-resve", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
+    self.assertIn('id="mCopyBtn"', mobile_html)
+    self.assertIn('rel="manifest" href="/manifest.webmanifest"', mobile_html)
+    self.assertIn('href="/?view=pc"', mobile_html)
+
+    # PWA assets (manifest, service worker, PNG icons)
+    status, manifest_body = self._req("/manifest.webmanifest")
+    self.assertEqual(status, 200)
+    manifest = json.loads(manifest_body)
+    self.assertEqual(manifest["start_url"], "/m")
+    self.assertEqual(manifest["display"], "standalone")
+    self.assertTrue(any(i["sizes"] == "192x192" for i in manifest["icons"]))
+
+    status, sw_body = self._req("/sw.js")
+    self.assertEqual(status, 200)
+    self.assertIn("yongin-tennis-shell", sw_body)
+
+    for icon_name in ("icon-180.png", "icon-192.png", "icon-512.png"):
+      with urllib_request.urlopen(
+          f"http://127.0.0.1:{self._port}/static/{icon_name}", timeout=5
+      ) as resp:
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+        self.assertTrue(resp.read().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    # Copy-open-slots JS helpers exist on both PC and Mobile
+    status, app_js = self._req("/static/app.js")
+    self.assertEqual(status, 200)
+    self.assertIn("buildKakaoAvailableText", app_js)
+    self.assertIn("serviceWorker", app_js)
 
     # Alert routes and assets are removed (404).
     status, _ = self._req("/api/alerts")
@@ -877,6 +994,70 @@ class StandaloneServerTest(unittest.TestCase):
         extra_headers={"X-Forwarded-For": "203.0.113.10"},
     )
     self.assertEqual(status, 429)
+
+  def test_mobile_auto_redirect_and_view_override(self):
+    class _NoRedirect(urllib_request.HTTPRedirectHandler):
+
+      def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+    no_redirect_opener = urllib_request.build_opener(_NoRedirect())
+
+    def raw_get(path: str, headers: dict[str, str]):
+      req = urllib_request.Request(
+          f"http://127.0.0.1:{self._port}{path}", headers=headers
+      )
+      try:
+        with no_redirect_opener.open(req, timeout=5) as resp:
+          return resp.status, dict(resp.headers.items())
+      except urllib_error.HTTPError as err:
+        return err.code, dict(err.headers.items())
+
+    iphone_ua = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    )
+    android_phone_ua = (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+    )
+    googlebot_mobile_ua = (
+        "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 "
+        "(compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+    )
+    ipad_ua = (
+        "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+        "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    )
+
+    # Real phone browsers on "/" -> 302 to "/m"
+    for ua in (iphone_ua, android_phone_ua):
+      status, hdrs = raw_get("/", {"User-Agent": ua})
+      self.assertEqual(status, 302)
+      self.assertEqual(hdrs.get("Location"), "/m")
+      self.assertEqual(hdrs.get("Vary"), "User-Agent")
+
+    # Mobile user clicking "PC 보기" (/?view=pc) gets 200 + yongin_view=pc cookie
+    status, hdrs = raw_get("/?view=pc", {"User-Agent": iphone_ua})
+    self.assertEqual(status, 200)
+    self.assertIn("yongin_view=pc", hdrs.get("Set-Cookie", ""))
+
+    # Mobile user returning to "/" with yongin_view=pc cookie stays on PC (200)
+    status, _ = raw_get(
+        "/", {"User-Agent": iphone_ua, "Cookie": "yongin_view=pc"}
+    )
+    self.assertEqual(status, 200)
+
+    # Mobile user clicking "모바일" (/m?view=mobile) flips cookie back to mobile
+    status, hdrs = raw_get("/m?view=mobile", {"User-Agent": iphone_ua})
+    self.assertEqual(status, 200)
+    self.assertIn("yongin_view=mobile", hdrs.get("Set-Cookie", ""))
+
+    # Googlebot Smartphone & iPad are never redirected away from "/"
+    for ua in (googlebot_mobile_ua, ipad_ua):
+      status, _ = raw_get("/", {"User-Agent": ua})
+      self.assertEqual(status, 200)
 
 
 if __name__ == "__main__":

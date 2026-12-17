@@ -1,0 +1,26 @@
+{
+  "name": "용인 테니스장 빈자리 모아보기",
+  "short_name": "용인 테니스",
+  "description": "용인시 공공체육시설 테니스장 49면(수지구·기흥구·처인구) 실시간 빈자리 한눈에 비교",
+  "start_url": "/m",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f8f6",
+  "theme_color": "#15803d",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

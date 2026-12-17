@@ -15,11 +15,13 @@ import argparse
 from collections import defaultdict
 import datetime
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
 import os
 import pathlib
+import re
 import signal
 import sys
 import threading
@@ -45,6 +47,38 @@ FEEDBACK_MIN_LENGTH = 3
 FEEDBACK_MAX_LENGTH = 1000
 FEEDBACK_RATE_LIMIT_MAX = 5
 FEEDBACK_RATE_LIMIT_WINDOW_SECONDS = 600.0
+VIEW_PREF_COOKIE_NAME = "yongin_view"
+_BOT_UA_RE = re.compile(
+    r"bot|crawl|spider|slurp|mediapartners|lighthouse|pagespeed|"
+    r"yeti|daumoa|kakaotalk-scrap|facebookexternalhit|twitterbot|slackbot|preview",
+    re.IGNORECASE,
+)
+_PHONE_UA_RE = re.compile(
+    r"iphone|ipod|windows phone|blackberry|opera mini|iemobile",
+    re.IGNORECASE,
+)
+
+
+def is_mobile_browser_user_agent(user_agent: str) -> bool:
+  """Returns True for phone browsers, excluding search/social crawlers & tablets."""
+  if not user_agent or _BOT_UA_RE.search(user_agent):
+    return False
+  if _PHONE_UA_RE.search(user_agent):
+    return True
+  ua_lower = user_agent.lower()
+  return "android" in ua_lower and "mobile" in ua_lower
+
+
+def parse_view_cookie(cookie_header: str) -> str:
+  if not cookie_header:
+    return ""
+  jar = SimpleCookie()
+  try:
+    jar.load(cookie_header)
+  except Exception:  # pylint: disable=broad-exception-caught
+    return ""
+  morsel = jar.get(VIEW_PREF_COOKIE_NAME)
+  return morsel.value.strip().lower() if morsel else ""
 
 
 def build_feedback_webhook_payload(
@@ -260,7 +294,32 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       raise ValueError("JSON body must be an object")
     return data
 
-  def _serve_static(self, rel_path: str, *, head_only: bool = False) -> None:
+  def _send_redirect(
+      self,
+      location: str,
+      *,
+      status: int = HTTPStatus.FOUND,
+      extra_headers: list[tuple[str, str]] | None = None,
+      head_only: bool = False,
+  ) -> None:
+    self.send_response(status)
+    self.send_header("Location", location)
+    self.send_header("Content-Length", "0")
+    self.send_header("Cache-Control", "no-store")
+    for k, v in extra_headers or ():
+      self.send_header(k, v)
+    self._send_common_headers()
+    self.end_headers()
+    if not head_only:
+      pass
+
+  def _serve_static(
+      self,
+      rel_path: str,
+      *,
+      head_only: bool = False,
+      extra_headers: list[tuple[str, str]] | None = None,
+  ) -> None:
     clean = rel_path.lstrip("/") or "index.html"
     if clean.startswith("static/"):
       clean = clean[len("static/") :]
@@ -275,20 +334,25 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       self._send_error_json("Not found", HTTPStatus.NOT_FOUND)
       return
 
-    content_type, _ = mimetypes.guess_type(str(target))
-    if not content_type:
-      content_type = "application/octet-stream"
-    if content_type.startswith("text/") or content_type in (
-        "application/javascript",
-        "application/json",
-    ):
-      content_type = f"{content_type}; charset=utf-8"
+    if target.suffix == ".webmanifest":
+      content_type = "application/manifest+json; charset=utf-8"
+    else:
+      content_type, _ = mimetypes.guess_type(str(target))
+      if not content_type:
+        content_type = "application/octet-stream"
+      if content_type.startswith("text/") or content_type in (
+          "application/javascript",
+          "application/json",
+      ):
+        content_type = f"{content_type}; charset=utf-8"
 
     data = target.read_bytes()
     self.send_response(HTTPStatus.OK)
     self.send_header("Content-Type", content_type)
     self.send_header("Content-Length", str(len(data)))
     self.send_header("Cache-Control", "no-cache")
+    for k, v in extra_headers or ():
+      self.send_header(k, v)
     self._send_common_headers()
     self.end_headers()
     if not head_only:
@@ -365,11 +429,82 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       )
       return
 
-    if path in ("/m", "/m/", "/mobile", "/mobile.html"):
-      self._serve_static("mobile.html", head_only=head_only)
+    if path == "/manifest.webmanifest":
+      self._serve_static("manifest.webmanifest", head_only=head_only)
       return
 
-    if path == "/" or path.startswith("/static/") or path in (
+    if path == "/sw.js":
+      self._serve_static(
+          "sw.js",
+          head_only=head_only,
+          extra_headers=[("Service-Worker-Allowed", "/")],
+      )
+      return
+
+    if path in ("/m", "/m/", "/mobile", "/mobile.html"):
+      query = urllib_parse.parse_qs(parsed.query)
+      view_param = (query.get("view") or [""])[0].strip().lower()
+      extra_headers: list[tuple[str, str]] = []
+      if view_param == "mobile":
+        extra_headers.append((
+            "Set-Cookie",
+            f"{VIEW_PREF_COOKIE_NAME}=mobile; Path=/; Max-Age=2592000; SameSite=Lax",
+        ))
+      self._serve_static(
+          "mobile.html", head_only=head_only, extra_headers=extra_headers
+      )
+      return
+
+    if path == "/":
+      query = urllib_parse.parse_qs(parsed.query)
+      view_param = (query.get("view") or [""])[0].strip().lower()
+      cookie_pref = parse_view_cookie(self.headers.get("Cookie") or "")
+      ua = self.headers.get("User-Agent") or ""
+
+      if view_param == "mobile":
+        self._send_redirect(
+            "/m",
+            extra_headers=[
+                ("Vary", "User-Agent"),
+                (
+                    "Set-Cookie",
+                    f"{VIEW_PREF_COOKIE_NAME}=mobile; Path=/; Max-Age=2592000; SameSite=Lax",
+                ),
+            ],
+            head_only=head_only,
+        )
+        return
+
+      if view_param == "pc":
+        self._serve_static(
+            "index.html",
+            head_only=head_only,
+            extra_headers=[
+                ("Vary", "User-Agent"),
+                (
+                    "Set-Cookie",
+                    f"{VIEW_PREF_COOKIE_NAME}=pc; Path=/; Max-Age=2592000; SameSite=Lax",
+                ),
+            ],
+        )
+        return
+
+      if cookie_pref != "pc" and is_mobile_browser_user_agent(ua):
+        self._send_redirect(
+            "/m",
+            extra_headers=[("Vary", "User-Agent")],
+            head_only=head_only,
+        )
+        return
+
+      self._serve_static(
+          "index.html",
+          head_only=head_only,
+          extra_headers=[("Vary", "User-Agent")],
+      )
+      return
+
+    if path.startswith("/static/") or path in (
         "/index.html",
         "/styles.css",
         "/app.js",
@@ -378,9 +513,7 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
         "/feedback_widget.css",
         "/feedback_widget.js",
     ):
-      self._serve_static(
-          "index.html" if path == "/" else path, head_only=head_only
-      )
+      self._serve_static(path, head_only=head_only)
       return
 
     self._send_error_json("Not found", HTTPStatus.NOT_FOUND)

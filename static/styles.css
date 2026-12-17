@@ -885,6 +885,18 @@ body {
   gap: 12px;
 }
 
+.copy-slots-btn {
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.copy-slots-btn.copied {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
 .kpi-strip {
   display: flex;
   flex-wrap: wrap;

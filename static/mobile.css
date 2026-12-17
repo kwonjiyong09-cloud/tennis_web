@@ -160,6 +160,30 @@ body {
   color: var(--avail-fg);
 }
 
+.m-copy-btn {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.m-copy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.m-copy-btn.copied {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
 .m-icon-btn {
   width: 34px;
   height: 34px;

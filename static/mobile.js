@@ -26,6 +26,7 @@
   const el = {
     openCount: document.getElementById("mOpenCount"),
     syncStamp: document.getElementById("mSyncStamp"),
+    copyBtn: document.getElementById("mCopyBtn"),
     onlyOpenBtn: document.getElementById("mOnlyOpenBtn"),
     refreshBtn: document.getElementById("mRefreshBtn"),
     chipDate: document.getElementById("mChipDate"),
@@ -341,10 +342,92 @@
       .join("");
   }
 
+  function buildKakaoAvailableText(res) {
+    const openSlots = (res?.slots || []).filter((s) => s.status === "AVAILABLE");
+    if (!openSlots.length) return "";
+
+    const byDate = new Map();
+    for (const s of openSlots) {
+      if (!byDate.has(s.date)) byDate.set(s.date, new Map());
+      const cm = byDate.get(s.date);
+      const key = `${s.venueName}|${s.courtName}|${s.resveId}`;
+      if (!cm.has(key)) {
+        cm.set(key, {
+          label: s.displayName || `${s.venueName} ${s.courtName}`,
+          times: [],
+          bookingUrl: s.bookingUrl || "",
+        });
+      }
+      cm.get(key).times.push((s.timeRange || "").replace(/\s*~\s*/, "~"));
+    }
+
+    const lines = [`🎾 용인 테니스장 빈자리 (총 ${openSlots.length}건)`];
+    for (const [dateIso, cm] of byDate.entries()) {
+      const dt = parseIso(dateIso);
+      const m = dt.getUTCMonth() + 1;
+      const d = dt.getUTCDate();
+      const wd = WEEKDAYS_KO[dt.getUTCDay()];
+      lines.push("", `📅 ${m}/${d}(${wd})`);
+      for (const info of cm.values()) {
+        lines.push(`• ${info.label}: ${info.times.join(", ")}`);
+        if (info.bookingUrl) {
+          lines.push(`  ${info.bookingUrl}`);
+        }
+      }
+    }
+    lines.push("", `👉 전체 조회: ${window.location.origin}/m`);
+    return lines.join("\n");
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to execCommand fallback
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  let copyResetTimer = null;
+
+  async function handleCopyAvailable() {
+    const text = buildKakaoAvailableText(state.lastResponse);
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    if (!el.copyBtn) return;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    el.copyBtn.classList.toggle("copied", ok);
+    el.copyBtn.textContent = ok ? "복사됨 ✓" : "실패";
+    copyResetTimer = setTimeout(() => {
+      el.copyBtn.classList.remove("copied");
+      el.copyBtn.textContent = "복사";
+      copyResetTimer = null;
+    }, 2000);
+  }
+
   function renderFeed() {
     const res = state.lastResponse;
     if (!res) {
       el.openCount.textContent = "-";
+      if (el.copyBtn) el.copyBtn.disabled = true;
       el.feed.innerHTML =
         state.selectedDates.size === 0 || state.selectedCourtIds.size === 0
           ? '<p class="m-empty-day">날짜와 코트를 1개 이상 선택해 주세요.</p>'
@@ -355,6 +438,7 @@
     const slots = res.slots || [];
     const availTotal = slots.filter((s) => s.status === "AVAILABLE").length;
     el.openCount.textContent = String(availTotal);
+    if (el.copyBtn) el.copyBtn.disabled = availTotal === 0;
     if (res.fetchedAtIso) {
       const dt = new Date(res.fetchedAtIso);
       if (!Number.isNaN(dt.getTime())) {
@@ -519,6 +603,9 @@
   }
 
   function bindEvents() {
+    if (el.copyBtn) {
+      el.copyBtn.addEventListener("click", handleCopyAvailable);
+    }
     el.onlyOpenBtn.addEventListener("click", () => {
       state.onlyAvailable = !state.onlyAvailable;
       el.onlyOpenBtn.classList.toggle("active", state.onlyAvailable);
@@ -743,4 +830,10 @@
   }
 
   init();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
 })();

@@ -79,7 +79,8 @@ _TRAILING_LOCATION_RE = re.compile(
 )
 _TRAILING_DISTRICT_RE = re.compile(r"\s+(?P<district>수지구|기흥구|처인구)\s*$")
 _LEADING_FEE_TAG_RE = re.compile(r"^(?:\[[^\]]+\]|\((?:유료|무료)\))\s*")
-_TRAILING_MONTH_RE = re.compile(r"_\d{1,2}월$")
+_TRAILING_MONTH_RE = re.compile(r"_(?P<month>\d{1,2})월$")
+_USAGE_PERIOD_RE = re.compile(r"이용기간\s*:\s*(\d{4}-\d{2})-\d{2}")
 _ZONE_PAREN_COURT_RE = re.compile(
     r"^(?P<venue>.+?)\s*(?P<zone>[A-Za-z0-9]+존)\s*\(\s*(?P<inner>[^)]+)\s*\)$"
 )
@@ -102,20 +103,36 @@ _SKIP_LINK_TEXTS = frozenset({
     "일반예약",
     "우선예약",
     "접수중",
+    "접수대기",
     "접수마감",
+    "접수완료",
     "예약가능",
     "예약마감",
     "신청마감",
     "대기접수",
     "유료",
     "무료",
+    "시설분야",
+    "자치구",
+    "예약구분",
+    "검색",
+    "전체",
+    "구 전체",
 })
 
 DISTRICT_BY_GU_CODE: dict[str, str] = {
     "BALCGU": "수지구",
     "SUJIGU": "수지구",
+    "GIHEGU": "기흥구",
     "GIHEUNGGU": "기흥구",
+    "OFFPOP": "처인구",
     "CHEOINGU": "처인구",
+}
+
+GU_CODE_BY_DISTRICT: dict[str, str] = {
+    "수지구": "BALCGU",
+    "기흥구": "GIHEGU",
+    "처인구": "OFFPOP",
 }
 
 DISTRICT_KEYWORDS: tuple[tuple[str, str], ...] = (
@@ -183,18 +200,26 @@ class CourtEntry:
   schedule_label: str = "짝수시 · 2시간"
   fee_krw: int = 2000
   source: str = "seed"  # "seed" | "discovered" | "custom"
+  usage_month: str = ""  # "YYYY-MM" (e.g. "2026-12", "2027-01") or ""
 
   @property
   def id(self) -> str:
     return self.resve_id
 
   @property
+  def physical_key(self) -> tuple[str, str, str]:
+    """Canonical physical court identity independent of monthly resveId."""
+    return (self.district, self.venue_name, self.court_name)
+
+  @property
   def resolved_display_name(self) -> str:
-    if self.display_name:
-      return self.display_name
     if self.court_name in ("단일코트", "단독코트", ""):
       return self.venue_name
-    return f"{self.venue_name} {self.court_name}"
+    if self.venue_name:
+      return f"{self.venue_name} {self.court_name}"
+    if self.display_name:
+      return _TRAILING_MONTH_RE.sub("", self.display_name).strip()
+    return self.resve_id
 
   @property
   def booking_url(self) -> str:
@@ -409,7 +434,7 @@ def _build_seed_court(resve_id: str, raw_name: str) -> CourtEntry:
   district = extracted_district or infer_district(raw_name)
   valid_hours, schedule_label = infer_schedule_hours(venue_name)
   surface_label = infer_surface_label(venue_name, court_name, raw_name)
-  fclty_gu = "BALCGU" if district == "수지구" else ""
+  fclty_gu = GU_CODE_BY_DISTRICT.get(district, "")
   return CourtEntry(
       resve_id=resve_id,
       venue_name=venue_name,
@@ -421,6 +446,7 @@ def _build_seed_court(resve_id: str, raw_name: str) -> CourtEntry:
       valid_start_hours=valid_hours,
       schedule_label=schedule_label,
       source="seed",
+      usage_month="2026-12",
   )
 
 
@@ -619,11 +645,33 @@ def parse_yongin_day_response(
   return [slots_by_start[k] for k in sorted(slots_by_start)]
 
 
+def extract_usage_month(raw_title: str, context: str = "") -> str:
+  """Extracts 'YYYY-MM' usage month from card context or '_MM월' title suffix."""
+  m = _USAGE_PERIOD_RE.search(context or "")
+  if m:
+    return m.group(1)
+  cleaned, _ = clean_yongin_title(raw_title)
+  tm = _TRAILING_MONTH_RE.search(cleaned)
+  if tm:
+    month_num = int(tm.group("month"))
+    if 1 <= month_num <= 12:
+      today = datetime.datetime.now(tz=KST).date()
+      # Handle year rollover cleanly (e.g., Dec -> Jan next year).
+      year = today.year
+      if month_num < today.month - 6:
+        year += 1
+      elif month_num > today.month + 6:
+        year -= 1
+      return f"{year:04d}-{month_num:02d}"
+  return ""
+
+
 class _CardHtmlParser(HTMLParser):
   """Extracts tennis court cards (`resveId` + title + district) from list HTML.
 
-  Handles both direct `<a href="...resveId=15156...">` links and eGovFrame
-  `onclick="fn_view('15156')"` cards inside `<li>` or `<tr>` containers.
+  Handles Yongin's live `<li class="reserve_box_item">` cards (where the title
+  lives in `<div class="reserve_title">` and district in `<div class="reserve_position">`)
+  as well as direct `<a href="...resveId=15156...">` and `onclick` cards.
   """
 
   def __init__(self) -> None:
@@ -636,13 +684,28 @@ class _CardHtmlParser(HTMLParser):
     self._link_title_attr: str = ""
     self._link_texts: list[str] = []
     # Track container (`li`/`tr`/`article`) fallback when link text is generic
-    # (e.g. "예약하기" button inside a card whose title is in a sibling heading).
+    # (e.g. "상세보기" or "예약하기" inside a card whose title is in a sibling element).
     self._container_depth: int = 0
     self._container_tag: str = ""
     self._container_texts: list[str] = []
     self._container_headings: list[str] = []
+    self._container_reserve_titles: list[str] = []
+    self._container_positions: list[str] = []
     self._container_ids: list[tuple[str, str, str]] = []
     self._in_heading: bool = False
+    self._reserve_title_depth: int = 0
+    self._reserve_position_depth: int = 0
+
+  def _reset_container(self, tag: str) -> None:
+    self._container_depth = 1
+    self._container_tag = tag
+    self._container_texts = []
+    self._container_headings = []
+    self._container_reserve_titles = []
+    self._container_positions = []
+    self._container_ids = []
+    self._reserve_title_depth = 0
+    self._reserve_position_depth = 0
 
   def _extract_id(self, attrs: dict[str, str | None]) -> tuple[str | None, str, str]:
     href = attrs.get("href") or ""
@@ -667,24 +730,39 @@ class _CardHtmlParser(HTMLParser):
       self, tag: str, attrs: list[tuple[str, str | None]]
   ) -> None:
     attr_map = dict(attrs)
+    cls_lower = (attr_map.get("class") or "").lower()
+    cls_tokens = set(cls_lower.split())
 
-    if self._container_depth == 0 and tag in ("li", "tr", "article"):
-      self._container_depth = 1
-      self._container_tag = tag
-      self._container_texts = []
-      self._container_headings = []
-      self._container_ids = []
+    # Always start a clean card scope on Yongin's `<li class="reserve_box_item">`
+    # so text from any outer layout/filter <li> can never leak into a card.
+    if tag == "li" and "reserve_box_item" in cls_tokens:
+      self._reset_container(tag)
+      rid, gu, rtype = self._extract_id(attr_map)
+      if rid:
+        self._container_ids.append((rid, gu, rtype))
+    elif self._container_depth == 0 and tag in ("li", "tr", "article"):
+      self._reset_container(tag)
       rid, gu, rtype = self._extract_id(attr_map)
       if rid:
         self._container_ids.append((rid, gu, rtype))
     elif self._container_depth > 0 and tag == self._container_tag:
       self._container_depth += 1
 
+    if self._container_depth > 0 and tag == "div":
+      if self._reserve_title_depth > 0:
+        self._reserve_title_depth += 1
+      elif "reserve_title" in cls_tokens:
+        self._reserve_title_depth = 1
+
+      if self._reserve_position_depth > 0:
+        self._reserve_position_depth += 1
+      elif "reserve_position" in cls_tokens:
+        self._reserve_position_depth = 1
+
     if tag in ("h1", "h2", "h3", "h4", "h5", "strong", "dt"):
       self._in_heading = True
     elif tag in ("p", "span", "div") and any(
-        k in (attr_map.get("class") or "").lower()
-        for k in ("tit", "title", "name", "subject")
+        k in cls_lower for k in ("tit", "title", "name", "subject")
     ):
       self._in_heading = True
 
@@ -715,10 +793,20 @@ class _CardHtmlParser(HTMLParser):
       self._link_texts.append(text)
     if self._container_depth > 0:
       self._container_texts.append(text)
-      if self._in_heading:
+      if self._reserve_position_depth > 0:
+        self._container_positions.append(text)
+      elif self._reserve_title_depth > 0:
+        self._container_reserve_titles.append(text)
+      elif self._in_heading:
         self._container_headings.append(text)
 
   def handle_endtag(self, tag: str) -> None:
+    if tag == "div":
+      if self._reserve_position_depth > 0:
+        self._reserve_position_depth -= 1
+      if self._reserve_title_depth > 0:
+        self._reserve_title_depth -= 1
+
     if tag in ("h1", "h2", "h3", "h4", "h5", "strong", "dt", "p", "span", "div"):
       self._in_heading = False
 
@@ -737,34 +825,45 @@ class _CardHtmlParser(HTMLParser):
     if self._container_depth > 0 and tag == self._container_tag:
       self._container_depth -= 1
       if self._container_depth == 0 and self._container_ids:
-        # Fallback: if a card had a generic button ("예약하기"), pair its
-        # resveId with the card's heading text.
         context = " ".join(self._container_texts)
-        best_heading = next(
-            (
-                h
-                for h in self._container_headings
-                if h not in _SKIP_LINK_TEXTS
-                and len(clean_yongin_title(h)[0]) >= 3
-            ),
-            "",
-        )
+        reserve_title = " ".join(self._container_reserve_titles).strip()
+        position_text = " ".join(self._container_positions).strip()
+        if reserve_title:
+          best_heading = (
+              f"{reserve_title} {position_text}".strip()
+              if position_text
+              else reserve_title
+          )
+        else:
+          candidates = [
+              h
+              for h in self._container_headings
+              if h not in _SKIP_LINK_TEXTS
+              and len(clean_yongin_title(h)[0]) >= 3
+          ]
+          best_heading = ""
+          for cand in candidates:
+            best_heading = (
+                cand if not best_heading else _choose_best_title(best_heading, cand)
+            )
         if best_heading:
           for rid, gu, rtype in self._container_ids:
             self.entries.append((rid, gu, rtype, best_heading, context))
         self._container_ids = []
         self._container_texts = []
         self._container_headings = []
+        self._container_reserve_titles = []
+        self._container_positions = []
 
 
 def _choose_best_title(existing: str, candidate: str) -> str:
   # Prefer concise court/venue titles containing "테니스" or "코트".
   def score(text: str) -> tuple[int, int, int]:
     cleaned, _ = clean_yongin_title(text)
-    if not cleaned:
+    if not cleaned or cleaned in _SKIP_LINK_TEXTS:
       return (-1, 0, -999)
-    has_tennis = 1 if ("테니스" in cleaned or "코트" in cleaned) else 0
-    reasonable_len = 1 if 3 <= len(cleaned) <= 45 else 0
+    has_tennis = 1 if ("테니스" in cleaned or "코트" in cleaned or "구장" in cleaned) else 0
+    reasonable_len = 1 if 3 <= len(cleaned) <= 48 else 0
     return (1, has_tennis + reasonable_len, -abs(len(cleaned) - 18))
 
   return candidate if score(candidate) > score(existing) else existing
@@ -772,7 +871,11 @@ def _choose_best_title(existing: str, candidate: str) -> str:
 
 def _is_placeholder_court(entry: CourtEntry) -> bool:
   cleaned = entry.venue_name.strip()
-  return not cleaned or cleaned == f"테니스장 {entry.resve_id}"
+  return (
+      not cleaned
+      or cleaned in _SKIP_LINK_TEXTS
+      or cleaned == f"테니스장 {entry.resve_id}"
+  )
 
 
 def parse_tennis_list_html(
@@ -807,8 +910,10 @@ def parse_tennis_list_html(
     district = extracted_district or infer_district(
         f"{raw_title} {context}", fclty_gu
     )
+    resolved_gu = fclty_gu or GU_CODE_BY_DISTRICT.get(district, "")
     valid_hours, schedule_label = infer_schedule_hours(venue_name)
     surface_label = infer_surface_label(venue_name, court_name, context)
+    usage_month = extract_usage_month(raw_title, context)
     courts.append(
         CourtEntry(
             resve_id=resve_id,
@@ -817,12 +922,13 @@ def parse_tennis_list_html(
             district=district,
             display_name=display_name,
             surface_label=surface_label,
-            fclty_gu=fclty_gu,
+            fclty_gu=resolved_gu,
             resve_type=resve_type,
             check_search_month_now=check_search_month_now,
             valid_start_hours=valid_hours,
             schedule_label=schedule_label,
             source="discovered",
+            usage_month=usage_month,
         )
     )
   return courts
@@ -901,6 +1007,10 @@ class YonginDirectClient:
 
     self._courts_lock = threading.Lock()
     self._courts: dict[str, CourtEntry] = {c.resve_id: c for c in SEED_COURTS}
+    self._monthly_courts: dict[tuple[str, str, str], dict[str, CourtEntry]] = {}
+    for c in SEED_COURTS:
+      if c.usage_month:
+        self._monthly_courts.setdefault(c.physical_key, {})[c.usage_month] = c
     self._is_discovering: bool = False
     self._last_discovery_iso: str = ""
     self._last_discovery_error: str = ""
@@ -1021,10 +1131,24 @@ class YonginDirectClient:
     )
     return courts
 
+  def resolve_court_for_date(
+      self, court: CourtEntry, date_iso: str
+  ) -> CourtEntry:
+    """Returns the month-specific CourtEntry (`resveId`) for `date_iso` if discovered."""
+    month_key = date_iso[:7]  # "YYYY-MM"
+    with self._courts_lock:
+      by_month = self._monthly_courts.get(court.physical_key)
+      if not by_month:
+        return court
+      exact = by_month.get(month_key)
+      if exact is not None:
+        return exact
+    return court
+
   def discover_courts(
       self,
       *,
-      max_pages: int = 12,
+      max_pages: int = 16,
       check_search_month_now: str = "false",
       replace_discovered: bool = True,
   ) -> dict[str, Any]:
@@ -1032,7 +1156,12 @@ class YonginDirectClient:
 
     Matches the official pagination URL:
     selectFcltyRceptResveListU.do?key=4292&pageUnit=8&checkSearchMonthNow=false
-    &searchResveType=GNRLRESVE&searchFcltyFieldNm=ITEM_01&pageIndex=1..6+
+    &searchResveType=GNRLRESVE&searchFcltyFieldNm=ITEM_01&pageIndex=1..13+
+
+    When multiple months (e.g. `_12월` and `_01월`) exist for the same physical
+    court, stores each month's `resveId` in `_monthly_courts` so the UI shows
+    each physical court once while date queries automatically route to the
+    exact month's `resveId` and booking URL.
     """
     check_now = "true" if str(check_search_month_now).lower() == "true" else "false"
     self._is_discovering = True
@@ -1087,17 +1216,46 @@ class YonginDirectClient:
             ]
             for rid in stale_ids:
               del self._courts[rid]
+
+          # Map existing physical courts so multi-month resveIds (e.g. Dec & Jan)
+          # attach cleanly to their canonical physical court without duplicating rows.
+          canonical_by_key: dict[tuple[str, str, str], CourtEntry] = {
+              c.physical_key: c for c in self._courts.values()
+          }
+
           for rid, entry in discovered_entries.items():
+            if _is_placeholder_court(entry):
+              continue
+
             existing = self._courts.get(rid)
             if existing is not None and existing.source == "seed":
-              # Preserve verified seed metadata (clean venue/court names,
-              # district, surface, and odd/even operating hours). Only enrich
-              # missing fclty_gu if discovery observed one.
               if not existing.fclty_gu and entry.fclty_gu:
-                self._courts[rid] = dataclasses.replace(
-                    existing, fclty_gu=entry.fclty_gu
-                )
+                existing = dataclasses.replace(existing, fclty_gu=entry.fclty_gu)
+                self._courts[rid] = existing
+              month_key = entry.usage_month or existing.usage_month
+              if month_key:
+                self._monthly_courts.setdefault(existing.physical_key, {})[
+                    month_key
+                ] = existing
               continue
+
+            canonical = canonical_by_key.get(entry.physical_key)
+            if canonical is not None and canonical.resve_id != rid:
+              # Same physical court in another month (e.g., January 01월 resveId).
+              enriched = dataclasses.replace(
+                  entry,
+                  surface_label=canonical.surface_label,
+                  valid_start_hours=canonical.valid_start_hours,
+                  schedule_label=canonical.schedule_label,
+                  fee_krw=canonical.fee_krw,
+                  fclty_gu=entry.fclty_gu or canonical.fclty_gu,
+              )
+              if enriched.usage_month:
+                self._monthly_courts.setdefault(canonical.physical_key, {})[
+                    enriched.usage_month
+                ] = enriched
+              continue
+
             if existing is None or existing.source == "discovered":
               if (
                   existing is not None
@@ -1108,6 +1266,11 @@ class YonginDirectClient:
               if existing is not None and not entry.fclty_gu and existing.fclty_gu:
                 entry = dataclasses.replace(entry, fclty_gu=existing.fclty_gu)
               self._courts[rid] = entry
+              canonical_by_key[entry.physical_key] = entry
+              if entry.usage_month:
+                self._monthly_courts.setdefault(entry.physical_key, {})[
+                    entry.usage_month
+                ] = entry
 
       now_iso = datetime.datetime.now(tz=KST).isoformat(timespec="seconds")
       self._last_discovery_iso = now_iso
@@ -1237,8 +1400,8 @@ class YonginDirectClient:
 
     hour_filter = set(start_hours) if start_hours else None
 
-    tasks: list[tuple[str, CourtEntry]] = [
-        (date_iso, court)
+    tasks: list[tuple[str, CourtEntry, CourtEntry]] = [
+        (date_iso, court, self.resolve_court_for_date(court, date_iso))
         for date_iso in normalized_dates
         for court in target_courts
     ]
@@ -1252,20 +1415,30 @@ class YonginDirectClient:
             pool.submit(
                 self.fetch_day,
                 date_iso,
-                court,
+                resolved_court,
                 force_refresh=force_refresh,
-            ): (date_iso, court)
-            for date_iso, court in tasks
+            ): (date_iso, canonical_court, resolved_court)
+            for date_iso, canonical_court, resolved_court in tasks
         }
         for future in as_completed(future_map):
-          date_iso, court = future_map[future]
+          date_iso, canonical_court, resolved_court = future_map[future]
           try:
-            all_slots.extend(future.result())
+            fetched_slots = future.result()
+            if resolved_court.resve_id != canonical_court.resve_id:
+              # Keep the month-specific booking_url while aligning resve_id
+              # with the canonical court selected in the UI.
+              fetched_slots = [
+                  dataclasses.replace(s, resve_id=canonical_court.resve_id)
+                  for s in fetched_slots
+              ]
+            all_slots.extend(fetched_slots)
           except Exception as exc:  # pylint: disable=broad-exception-caught
             errors.append({
                 "date": date_iso,
-                "resveId": court.resve_id,
-                "courtLabel": f"{court.venue_name} {court.court_name}",
+                "resveId": resolved_court.resve_id,
+                "courtLabel": (
+                    f"{canonical_court.venue_name} {canonical_court.court_name}"
+                ),
                 "error": str(exc),
             })
 

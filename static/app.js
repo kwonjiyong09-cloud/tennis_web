@@ -939,7 +939,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          maxPages: 12,
+          maxPages: 16,
           checkSearchMonthNow: checkMonthNow,
         }),
       });

@@ -359,6 +359,101 @@ class ParseHtmlDiscoveryTest(unittest.TestCase):
         courts_by_id["15150"].valid_start_hours, yongin_client.ODD_07_21_HOURS
     )
 
+  def test_live_yongin_reserve_box_item_and_january_multi_month_routing(self):
+    # Exact live HTML pattern observed on publicsports.yongin.go.kr (Dec + Jan).
+    live_html = """
+    <ul class="search_filter">
+      <li><span class="tit">시설분야</span></li>
+    </ul>
+    <ul class="reserve_box_list">
+      <li class="reserve_box_item">
+        <div class="reserve_img">
+          <span class="facility_item">테니스</span>
+          <span class="above_item">일반예약</span>
+        </div>
+        <div class="reserve_con">
+          <button class="reserve_state type2 popup_btn">접수중</button>
+          <div class="reserve_title">
+            [유료]용인시립골드 테니스장(4.코트)_12월
+            <div class="reserve_position">기흥구, 기흥동</div>
+          </div>
+          <ul class="bu">
+            <li>접수기간 : 2026-11-20 ~ 2026-12-31</li>
+            <li>이용기간 : 2026-12-01 ~ 2026-12-31</li>
+          </ul>
+          <div class="btn_wrap">
+            <a href="./selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15120&amp;searchFcltyGu=GIHEGU&amp;searchFcltyFieldNm=ITEM_01" class="btn small">상세보기</a>
+          </div>
+        </div>
+      </li>
+      <li class="reserve_box_item">
+        <div class="reserve_con">
+          <button class="reserve_state type2 popup_btn">접수대기</button>
+          <div class="reserve_title">
+            [유료]공세동 테니스장_01월
+            <div class="reserve_position">기흥구, 기흥동</div>
+          </div>
+          <ul class="bu">
+            <li>접수기간 : 2026-12-20 ~ 2027-01-31</li>
+            <li>이용기간 : 2027-01-01 ~ 2027-01-31</li>
+          </ul>
+          <div class="btn_wrap">
+            <a href="./selectFcltyRceptResveViewU.do?key=4292&amp;resveId=15488&amp;searchFcltyGu=GIHEGU&amp;searchFcltyFieldNm=ITEM_01" class="btn small">상세보기</a>
+          </div>
+        </div>
+      </li>
+    </ul>
+    """
+    parsed = yongin_client.parse_tennis_list_html(live_html)
+    by_id = {c.resve_id: c for c in parsed}
+    self.assertEqual(set(by_id.keys()), {"15120", "15488"})
+    self.assertEqual(by_id["15120"].venue_name, "용인시립골드 테니스장")
+    self.assertEqual(by_id["15120"].court_name, "4코트")
+    self.assertEqual(by_id["15120"].district, "기흥구")
+    self.assertEqual(by_id["15120"].usage_month, "2026-12")
+
+    self.assertEqual(by_id["15488"].venue_name, "공세동 테니스장")
+    self.assertEqual(by_id["15488"].court_name, "단일코트")
+    self.assertEqual(by_id["15488"].district, "기흥구")
+    self.assertEqual(by_id["15488"].fclty_gu, "GIHEGU")
+    self.assertEqual(by_id["15488"].usage_month, "2027-01")
+
+    # Discovery attaches January resveId=15488 to canonical 공세동 (15138)
+    # without creating duplicate sidebar rows or "시설분야".
+    seen_post_bodies: list[str] = []
+
+    def handler(req: urllib_request.Request) -> str:
+      if req.get_method() == "POST":
+        body = (req.data or b"").decode("utf-8")
+        seen_post_bodies.append(body)
+        return json.dumps(REAL_SEONGBOK_5_20261204_PAYLOAD)
+      if "selectFcltyRceptResveListU.do" in req.full_url:
+        return live_html
+      return "<html>ok</html>"
+
+    client = yongin_client.YonginDirectClient()
+    client._opener = _FakeOpener(handler)
+    client.discover_courts(max_pages=2)
+
+    all_courts = client.list_courts()
+    self.assertEqual(len(all_courts), len(yongin_client.SEED_COURTS))
+    self.assertFalse(any(c.venue_name == "시설분야" for c in all_courts))
+
+    # Query Dec + Jan dates for canonical 공세동 (15138) -> routes Dec->15138, Jan->15488!
+    avail = client.query_availability(
+        dates=["2026-12-20", "2027-01-05"],
+        resve_ids=["15138"],
+        only_available=True,
+    )
+    self.assertTrue(any("dateVal=20261220&resveId=15138" in b for b in seen_post_bodies))
+    self.assertTrue(any("dateVal=20270105&resveId=15488" in b for b in seen_post_bodies))
+
+    slots_by_date = {s["date"]: s for s in avail["slots"]}
+    self.assertEqual(slots_by_date["2026-12-20"]["resveId"], "15138")
+    self.assertIn("resveId=15138", slots_by_date["2026-12-20"]["bookingUrl"])
+    self.assertEqual(slots_by_date["2027-01-05"]["resveId"], "15138")
+    self.assertIn("resveId=15488", slots_by_date["2027-01-05"]["bookingUrl"])
+
 
 class DirectClientTest(unittest.TestCase):
 

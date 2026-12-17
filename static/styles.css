@@ -1368,3 +1368,49 @@ body {
     min-width: 160px;
   }
 }
+
+/* Static SEO venue guide */
+.seo-guide {
+  margin-top: 28px;
+  padding: 20px 20px 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.seo-guide-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.seo-guide h2 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.seo-guide p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.seo-district-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.seo-district-grid h3 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+@media (max-width: 768px) {
+  .seo-district-grid {
+    grid-template-columns: 1fr;
+  }
+}

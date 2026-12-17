@@ -402,11 +402,11 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
       return
 
     if path == "/api/courts/discover":
-      max_pages_raw = body.get("maxPages", 12)
+      max_pages_raw = body.get("maxPages", 16)
       try:
-        max_pages = max(1, min(20, int(max_pages_raw)))
+        max_pages = max(1, min(24, int(max_pages_raw)))
       except (TypeError, ValueError):
-        max_pages = 12
+        max_pages = 16
       check_month_now = (
           "true"
           if str(body.get("checkSearchMonthNow", "false")).lower() == "true"
@@ -586,8 +586,8 @@ def main(argv: list[str] | None = None) -> int:
   parser.add_argument(
       "--max-pages",
       type=int,
-      default=12,
-      help="Max pagination pages to scan during court discovery (default: 12)",
+      default=16,
+      help="Max pagination pages to scan during court discovery (default: 16)",
   )
   parser.add_argument(
       "--check-month-now",

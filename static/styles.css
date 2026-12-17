@@ -1516,24 +1516,6 @@ body {
   color: var(--text-subtle);
 }
 
-.vd-resve-link {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--primary-border);
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.vd-resve-link:hover {
-  text-decoration: underline;
-}
-
 .vd-map-cell {
   white-space: nowrap;
 }

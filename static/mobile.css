@@ -710,18 +710,6 @@ body {
   color: var(--text-muted);
 }
 
-.m-vg-resve {
-  margin-left: 4px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  border: 1px solid var(--avail-border);
-  background: var(--avail-bg);
-  color: var(--avail-fg);
-  font-size: 10.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .m-vg-links {
   display: flex;
   align-items: center;

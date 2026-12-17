@@ -651,7 +651,7 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("https://naver.me/FiPngmnF", html)
     self.assertIn("nmap://search?query=", html)
     self.assertIn("https://weather.naver.com/compare/02465106", html)
-    self.assertIn("resveId=15354", html)
+    self.assertNotIn("vd-resve-link", html)
 
     status, mobile_html = self._req("/m")
     self.assertEqual(status, 200)
@@ -667,7 +667,7 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("https://naver.me/FiPngmnF", mobile_html)
     self.assertIn("nmap://search?query=", mobile_html)
     self.assertIn("https://weather.naver.com/compare/02465106", mobile_html)
-    self.assertIn("resveId=15354", mobile_html)
+    self.assertNotIn("m-vg-resve", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
 

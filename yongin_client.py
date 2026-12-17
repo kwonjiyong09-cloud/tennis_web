@@ -201,6 +201,7 @@ class CourtEntry:
   fee_krw: int = 2000
   source: str = "seed"  # "seed" | "discovered" | "custom"
   usage_month: str = ""  # "YYYY-MM" (e.g. "2026-12", "2027-01") or ""
+  key_param: str = "4292"
 
   @property
   def id(self) -> str:
@@ -226,7 +227,8 @@ class CourtEntry:
     gu_param = f"&searchFcltyGu={self.fclty_gu}" if self.fclty_gu else ""
     return (
         f"{YONGIN_BASE_URL}/publicsports/sports/"
-        f"selectFcltyRceptResveViewU.do?key=4292&resveId={self.resve_id}"
+        f"selectFcltyRceptResveViewU.do?key={self.key_param or '4292'}"
+        f"&resveId={self.resve_id}"
         "&pageUnit=8&pageIndex=1"
         f"&checkSearchMonthNow={self.check_search_month_now or 'false'}"
         f"&searchResveType={self.resve_type or 'GNRLRESVE'}{gu_param}"
@@ -235,6 +237,9 @@ class CourtEntry:
 
   @property
   def naver_map_url(self) -> str:
+    verified = VENUE_NAVER_MAP_URLS.get(self.venue_name)
+    if verified:
+      return verified
     query = urllib_parse.quote(f"용인 {self.venue_name}")
     return f"{NAVER_MAP_BASE_URL}{query}"
 
@@ -508,6 +513,30 @@ _VERIFIED_YONGIN_COURT_SPECS: tuple[tuple[str, str], ...] = (
     ("15314", "포곡대교하부 테니스장B존(4코트)_12월 처인구, 포곡읍"),
 )
 
+VENUE_NAVER_MAP_URLS: dict[str, str] = {
+    "성복배수지 테니스장": "https://map.naver.com/p/entry/place/1888703478",
+    "아르피아 테니스장": "https://map.naver.com/p/entry/place/21000402",
+    "수지체육공원 테니스장": "https://map.naver.com/p/entry/place/1384838856",
+    "신봉고가하부 테니스장": "https://map.naver.com/p/entry/place/1790797519",
+    "배수지공원 다목적구장": "https://map.naver.com/p/entry/place/19300247",
+    "기흥 테니스장": "https://naver.me/FiPngmnF",
+    "용인시립골드 테니스장": "https://map.naver.com/p/entry/place/1444942973",
+    "공세동 테니스장": "https://map.naver.com/p/entry/place/1623258321",
+    "남산근린공원 테니스장": "https://map.naver.com/p/entry/place/21000377",
+    "동백산오름 테니스장": "https://map.naver.com/p/entry/place/1144148032",
+    "신역동 테니스장": "https://map.naver.com/p/entry/place/1842134880",
+    "포곡대교하부 테니스장": "https://map.naver.com/p/search/%EA%B2%BD%EA%B8%B0%EB%8F%84%20%EC%9A%A9%EC%9D%B8%EC%8B%9C%20%EC%B2%98%EC%9D%B8%EA%B5%AC%20%ED%8F%AC%EA%B3%A1%EC%9D%8D%20%EB%91%94%EC%A0%84%EB%A6%AC%20358-5",
+    "포곡 테니스장": "https://map.naver.com/p/search/%EA%B2%BD%EA%B8%B0%EB%8F%84%20%EC%9A%A9%EC%9D%B8%EC%8B%9C%20%EC%B2%98%EC%9D%B8%EA%B5%AC%20%ED%8F%AC%EA%B3%A1%EC%9D%8D%20%ED%8F%AC%EA%B3%A1%EB%A1%9C%20258",
+    "둔전 테니스장": "https://map.naver.com/p/entry/place/19434876",
+    "양지근린공원 테니스장": "https://map.naver.com/p/entry/place/1015634477",
+    "원삼 테니스장": "https://map.naver.com/p/entry/place/1726800111",
+    "원삼면 체육시설 테니스장": "https://map.naver.com/p/search/%EA%B2%BD%EA%B8%B0%EB%8F%84%20%EC%9A%A9%EC%9D%B8%EC%8B%9C%20%EC%B2%98%EC%9D%B8%EA%B5%AC%20%EC%9B%90%EC%82%BC%EB%A9%B4%20%EB%AA%A9%EC%8B%A0%EB%A6%AC%20910-8",
+    "남사 테니스장": "https://map.naver.com/p/search/%EA%B2%BD%EA%B8%B0%EB%8F%84%20%EC%9A%A9%EC%9D%B8%EC%8B%9C%20%EC%B2%98%EC%9D%B8%EA%B5%AC%20%EB%82%A8%EC%82%AC%EC%9D%8D%20%EB%B0%A9%EC%95%84%EB%A1%9C106%EB%B2%88%EA%B8%B8%2038-52",
+    "모현레스피아 테니스장": "https://map.naver.com/p/entry/place/20389242",
+    "백암 테니스장": "https://map.naver.com/p/entry/place/1168587244",
+    "시립실외 테니스장": "https://map.naver.com/p/entry/place/19283311",
+}
+
 SEED_COURTS: tuple[CourtEntry, ...] = (
     *(
         _build_seed_court(resve_id, raw_name)
@@ -526,6 +555,28 @@ SEED_COURTS: tuple[CourtEntry, ...] = (
         schedule_label="짝수시 · 2시간 (08:00~18:00)",
         fee_krw=0,
         source="seed",
+        usage_month="2026-12",
+    ),
+)
+
+# Month-specific entries for courts outside ITEM_01 discovery (e.g. ITEM_09).
+SEED_MONTHLY_COURTS: tuple[CourtEntry, ...] = (
+    CourtEntry(
+        resve_id="15354",
+        venue_name="배수지공원 다목적구장",
+        court_name="단독코트",
+        district="수지구",
+        display_name="배수지공원 다목적구장",
+        surface_label="인조잔디 · 무료",
+        fclty_gu="BALCGU",
+        fclty_field_nm="ITEM_09",
+        resve_type="RESIDENTRESVE",
+        valid_start_hours=EVEN_08_18_HOURS,
+        schedule_label="짝수시 · 2시간 (08:00~18:00)",
+        fee_krw=0,
+        source="seed",
+        usage_month="2027-01",
+        key_param="4290",
     ),
 )
 
@@ -1008,7 +1059,7 @@ class YonginDirectClient:
     self._courts_lock = threading.Lock()
     self._courts: dict[str, CourtEntry] = {c.resve_id: c for c in SEED_COURTS}
     self._monthly_courts: dict[tuple[str, str, str], dict[str, CourtEntry]] = {}
-    for c in SEED_COURTS:
+    for c in (*SEED_COURTS, *SEED_MONTHLY_COURTS):
       if c.usage_month:
         self._monthly_courts.setdefault(c.physical_key, {})[c.usage_month] = c
     self._is_discovering: bool = False

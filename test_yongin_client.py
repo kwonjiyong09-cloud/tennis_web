@@ -454,6 +454,18 @@ class ParseHtmlDiscoveryTest(unittest.TestCase):
     self.assertEqual(slots_by_date["2027-01-05"]["resveId"], "15138")
     self.assertIn("resveId=15488", slots_by_date["2027-01-05"]["bookingUrl"])
 
+    # Verify 배수지공원 다목적구장 (15162 Dec -> 15354 Jan, key=4290, RESIDENTRESVE).
+    baesuji_avail = client.query_availability(
+        dates=["2026-12-20", "2027-01-05"],
+        resve_ids=["15162"],
+        only_available=True,
+    )
+    b_by_date = {s["date"]: s for s in baesuji_avail["slots"]}
+    self.assertIn("resveId=15162", b_by_date["2026-12-20"]["bookingUrl"])
+    self.assertIn("resveId=15354", b_by_date["2027-01-05"]["bookingUrl"])
+    self.assertIn("key=4290", b_by_date["2027-01-05"]["bookingUrl"])
+    self.assertIn("searchResveType=RESIDENTRESVE", b_by_date["2027-01-05"]["bookingUrl"])
+
 
 class DirectClientTest(unittest.TestCase):
 
@@ -636,6 +648,10 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertNotIn('data-hour-preset="odd"', html)
     self.assertIn("data-open-feedback", html)
     self.assertIn("/static/feedback_widget.js", html)
+    self.assertIn("https://naver.me/FiPngmnF", html)
+    self.assertIn("nmap://search?query=", html)
+    self.assertIn("https://weather.naver.com/compare/02465106", html)
+    self.assertIn("resveId=15354", html)
 
     status, mobile_html = self._req("/m")
     self.assertEqual(status, 200)
@@ -648,6 +664,10 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertNotIn("alerts_widget.js", mobile_html)
     self.assertNotIn("mResetCourts", mobile_html)
     self.assertNotIn("기본(성복)", mobile_html)
+    self.assertIn("https://naver.me/FiPngmnF", mobile_html)
+    self.assertIn("nmap://search?query=", mobile_html)
+    self.assertIn("https://weather.naver.com/compare/02465106", mobile_html)
+    self.assertIn("resveId=15354", mobile_html)
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
 

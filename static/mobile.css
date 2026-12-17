@@ -634,3 +634,114 @@ body {
   color: var(--booked-fg);
   font-weight: 500;
 }
+
+.m-venue-guide {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.m-venue-guide summary {
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.m-venue-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.m-vg-list {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+
+.m-vg-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.m-vg-row:last-child {
+  border-bottom: none;
+}
+
+.m-vg-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m-vg-info strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.m-vg-info span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.m-vg-resve {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--avail-border);
+  background: var(--avail-bg);
+  color: var(--avail-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.m-vg-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.m-vg-map,
+.m-vg-app,
+.m-vg-weather {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.m-vg-map {
+  padding: 4px 8px;
+  border: 1px solid #86efac;
+  background: #f0fdf4;
+  color: #15803d;
+  font-size: 11px;
+}
+
+.m-vg-app {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.m-vg-weather {
+  padding: 4px 8px;
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 11px;
+}

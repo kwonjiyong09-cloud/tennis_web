@@ -116,6 +116,9 @@
         </button>
       </nav>
 
+      <!-- 1-tap Saved Presets Bar (only visible when at least 1 preset is saved) -->
+      <div id="mQuickPresets" class="m-quick-presets hidden" aria-label="저장된 코트 그룹"></div>
+
       <!-- Date Sheet -->
       <section id="mSheetDate" class="m-sheet hidden" aria-label="날짜 선택">
         <div class="m-pill-row">
@@ -153,6 +156,31 @@
 
       <!-- Court Sheet -->
       <section id="mSheetCourt" class="m-sheet hidden" aria-label="코트 선택">
+        <div class="m-preset-box" aria-label="나만의 코트 즐겨찾기 그룹">
+          <div class="m-preset-head">
+            <span class="m-preset-title">⭐ 즐겨찾기 그룹</span>
+            <button
+              type="button"
+              id="mOpenPresetFormBtn"
+              class="m-text-btn"
+              disabled
+            >+ 현재 선택 저장</button>
+          </div>
+          <form id="mPresetForm" class="m-preset-form hidden">
+            <input
+              id="mPresetNameInput"
+              type="text"
+              class="m-search-input m-preset-input"
+              maxlength="20"
+              placeholder="그룹 이름 (예: 집 근처, 주말 수지)"
+              autocomplete="off"
+            />
+            <button type="submit" class="m-preset-save-btn">저장</button>
+            <button type="button" id="mCancelPresetBtn" class="m-preset-cancel-btn">취소</button>
+          </form>
+          <p id="mPresetMsg" class="m-preset-msg hidden"></p>
+          <div id="mPresetList" class="m-preset-list"></div>
+        </div>
         <div id="mDistrictRow" class="m-pill-row"></div>
         <input
           id="mCourtSearch"

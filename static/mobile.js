@@ -2,6 +2,8 @@
   "use strict";
 
   const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v2";
+  const STORAGE_PRESETS_KEY = "yongin_tennis_court_presets_v1";
+  const MAX_COURT_PRESETS = 5;
   const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
   const state = {
@@ -12,6 +14,7 @@
     selectedDates: new Set(),
     activeWeekdays: new Set(),
     selectedCourtIds: new Set(),
+    courtPresets: [],
     selectedHours: new Set(), // empty = all valid hours
     activeDistrict: "전체",
     searchQuery: "",
@@ -32,6 +35,13 @@
     chipDate: document.getElementById("mChipDate"),
     chipCourt: document.getElementById("mChipCourt"),
     chipHour: document.getElementById("mChipHour"),
+    quickPresets: document.getElementById("mQuickPresets"),
+    openPresetFormBtn: document.getElementById("mOpenPresetFormBtn"),
+    presetForm: document.getElementById("mPresetForm"),
+    presetNameInput: document.getElementById("mPresetNameInput"),
+    cancelPresetBtn: document.getElementById("mCancelPresetBtn"),
+    presetMsg: document.getElementById("mPresetMsg"),
+    presetList: document.getElementById("mPresetList"),
     dateLabel: document.getElementById("mDateLabel"),
     courtLabel: document.getElementById("mCourtLabel"),
     hourLabel: document.getElementById("mHourLabel"),
@@ -163,6 +173,185 @@
     }
   }
 
+  function loadCourtPresets() {
+    try {
+      const raw = localStorage.getItem(STORAGE_PRESETS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (p) =>
+            p &&
+            typeof p.name === "string" &&
+            p.name.trim() &&
+            Array.isArray(p.courtIds)
+        )
+        .slice(0, MAX_COURT_PRESETS)
+        .map((p, idx) => ({
+          id: String(p.id || `preset_${idx}_${Date.now()}`),
+          name: p.name.trim().slice(0, 20),
+          courtIds: Array.from(new Set(p.courtIds.map(String))),
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveCourtPresets() {
+    try {
+      localStorage.setItem(
+        STORAGE_PRESETS_KEY,
+        JSON.stringify(state.courtPresets)
+      );
+    } catch (_) {}
+  }
+
+  function getValidPresetCourtIds(preset) {
+    const validIds = new Set(state.courts.map((c) => c.resveId));
+    return (preset.courtIds || []).filter((id) => validIds.has(id));
+  }
+
+  function isPresetActive(preset) {
+    const ids = getValidPresetCourtIds(preset);
+    if (!ids.length || ids.length !== state.selectedCourtIds.size) return false;
+    return ids.every((id) => state.selectedCourtIds.has(id));
+  }
+
+  function setPresetMsg(msg) {
+    if (!el.presetMsg) return;
+    if (msg) {
+      el.presetMsg.textContent = msg;
+      el.presetMsg.classList.remove("hidden");
+    } else {
+      el.presetMsg.textContent = "";
+      el.presetMsg.classList.add("hidden");
+    }
+  }
+
+  function closePresetForm() {
+    if (el.presetForm) el.presetForm.classList.add("hidden");
+    if (el.presetNameInput) el.presetNameInput.value = "";
+    setPresetMsg("");
+  }
+
+  function renderPresets() {
+    const hasSelection = state.selectedCourtIds.size > 0;
+    if (el.openPresetFormBtn) {
+      el.openPresetFormBtn.disabled = !hasSelection;
+    }
+    if (!hasSelection && el.presetForm && !el.presetForm.classList.contains("hidden")) {
+      closePresetForm();
+    }
+
+    if (el.quickPresets) {
+      if (!state.courtPresets.length) {
+        el.quickPresets.classList.add("hidden");
+        el.quickPresets.innerHTML = "";
+      } else {
+        el.quickPresets.classList.remove("hidden");
+        el.quickPresets.innerHTML = state.courtPresets
+          .map((preset) => {
+            const count = getValidPresetCourtIds(preset).length;
+            const active = isPresetActive(preset);
+            return `<button type="button" class="m-quick-preset-pill ${
+              active ? "active" : ""
+            }" data-quick-preset-id="${escapeHtml(preset.id)}" aria-pressed="${active}">⭐ ${escapeHtml(
+              preset.name
+            )} (${count})</button>`;
+          })
+          .join("");
+      }
+    }
+
+    if (!el.presetList) return;
+    if (!state.courtPresets.length) {
+      el.presetList.innerHTML =
+        '<p class="m-preset-hint">자주 보는 코트를 선택 후 저장하면 1탭으로 전환할 수 있어요. (최대 5개)</p>';
+      return;
+    }
+
+    el.presetList.innerHTML = state.courtPresets
+      .map((preset) => {
+        const count = getValidPresetCourtIds(preset).length;
+        const active = isPresetActive(preset);
+        return `
+          <span class="m-preset-chip-group ${active ? "active" : ""}">
+            <button
+              type="button"
+              class="m-preset-chip-btn"
+              data-preset-id="${escapeHtml(preset.id)}"
+              aria-pressed="${active}"
+            >
+              <span>${escapeHtml(preset.name)}</span>
+              <span class="m-preset-chip-count">${count}</span>
+            </button>
+            <button
+              type="button"
+              class="m-preset-chip-del"
+              data-delete-preset-id="${escapeHtml(preset.id)}"
+              aria-label="${escapeHtml(preset.name)} 프리셋 삭제"
+            >×</button>
+          </span>
+        `;
+      })
+      .join("");
+  }
+
+  function applyCourtPreset(presetId) {
+    const preset = state.courtPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+    const ids = getValidPresetCourtIds(preset);
+    if (!ids.length) return;
+    state.selectedCourtIds = new Set(ids);
+    saveSelectedCourts();
+    renderVenues();
+    renderHours();
+    fetchAvailability(false);
+  }
+
+  function deleteCourtPreset(presetId) {
+    state.courtPresets = state.courtPresets.filter((p) => p.id !== presetId);
+    saveCourtPresets();
+    renderPresets();
+  }
+
+  function saveCurrentAsPreset(rawName) {
+    const name = String(rawName || "").trim().slice(0, 20);
+    if (!name) {
+      setPresetMsg("그룹 이름을 입력해 주세요.");
+      if (el.presetNameInput) el.presetNameInput.focus();
+      return;
+    }
+    const courtIds = Array.from(state.selectedCourtIds);
+    if (!courtIds.length) {
+      setPresetMsg("먼저 코트를 1개 이상 선택해 주세요.");
+      return;
+    }
+    const existingIdx = state.courtPresets.findIndex((p) => p.name === name);
+    if (existingIdx >= 0) {
+      state.courtPresets[existingIdx] = {
+        ...state.courtPresets[existingIdx],
+        courtIds,
+      };
+    } else {
+      if (state.courtPresets.length >= MAX_COURT_PRESETS) {
+        setPresetMsg(
+          `최대 ${MAX_COURT_PRESETS}개까지 저장할 수 있습니다. 기존 그룹을 삭제하거나 같은 이름으로 덮어쓰세요.`
+        );
+        return;
+      }
+      state.courtPresets.push({
+        id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        courtIds,
+      });
+    }
+    saveCourtPresets();
+    closePresetForm();
+    renderPresets();
+  }
+
   function setSheet(name) {
     state.activeSheet = state.activeSheet === name ? null : name;
     renderSheets();
@@ -287,6 +476,7 @@
   }
 
   function renderVenues() {
+    renderPresets();
     const districts = ["전체", ...state.districts];
     el.districtRow.innerHTML = districts
       .map(
@@ -703,6 +893,52 @@
       fetchAvailability(false);
     });
 
+    // Saved court presets (quick bar & sheet manager)
+    if (el.quickPresets) {
+      el.quickPresets.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-quick-preset-id]");
+        if (!btn) return;
+        applyCourtPreset(btn.dataset.quickPresetId);
+      });
+    }
+
+    if (el.openPresetFormBtn && el.presetForm && el.presetNameInput) {
+      el.openPresetFormBtn.addEventListener("click", () => {
+        if (!state.selectedCourtIds.size) return;
+        const isHidden = el.presetForm.classList.contains("hidden");
+        if (isHidden) {
+          el.presetForm.classList.remove("hidden");
+          setPresetMsg("");
+          el.presetNameInput.focus();
+        } else {
+          closePresetForm();
+        }
+      });
+
+      el.presetForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        saveCurrentAsPreset(el.presetNameInput.value);
+      });
+    }
+
+    if (el.cancelPresetBtn) {
+      el.cancelPresetBtn.addEventListener("click", closePresetForm);
+    }
+
+    if (el.presetList) {
+      el.presetList.addEventListener("click", (e) => {
+        const delBtn = e.target.closest("[data-delete-preset-id]");
+        if (delBtn) {
+          deleteCourtPreset(delBtn.dataset.deletePresetId);
+          return;
+        }
+        const applyBtn = e.target.closest("[data-preset-id]");
+        if (applyBtn) {
+          applyCourtPreset(applyBtn.dataset.presetId);
+        }
+      });
+    }
+
     // Court controls
     el.districtRow.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-district]");
@@ -818,6 +1054,7 @@
       const validIds = new Set(state.courts.map((c) => c.resveId));
       const saved = (loadSavedCourts() || []).filter((id) => validIds.has(id));
       state.selectedCourtIds = new Set(saved);
+      state.courtPresets = loadCourtPresets();
 
       renderCalendar();
       renderVenues();

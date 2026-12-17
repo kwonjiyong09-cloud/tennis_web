@@ -738,6 +738,8 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("https://weather.naver.com/compare/02465106", html)
     self.assertNotIn("vd-resve-link", html)
     self.assertIn('id="btnCopyAvailable"', html)
+    self.assertIn('id="presetSaveForm"', html)
+    self.assertIn('id="presetChips"', html)
     self.assertIn('rel="manifest" href="/manifest.webmanifest"', html)
     self.assertIn('href="/m?view=mobile"', html)
 
@@ -759,6 +761,9 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("data-open-feedback", mobile_html)
     self.assertIn("/static/feedback_widget.js", mobile_html)
     self.assertIn('id="mCopyBtn"', mobile_html)
+    self.assertIn('id="mQuickPresets"', mobile_html)
+    self.assertIn('id="mPresetForm"', mobile_html)
+    self.assertIn('id="mPresetList"', mobile_html)
     self.assertIn('rel="manifest" href="/manifest.webmanifest"', mobile_html)
     self.assertIn('href="/?view=pc"', mobile_html)
 
@@ -782,10 +787,12 @@ class StandaloneServerTest(unittest.TestCase):
         self.assertEqual(resp.headers.get("Content-Type"), "image/png")
         self.assertTrue(resp.read().startswith(b"\x89PNG\r\n\x1a\n"))
 
-    # Copy-open-slots JS helpers exist on both PC and Mobile
+    # Copy-open-slots & saved court presets JS helpers exist on both PC and Mobile
     status, app_js = self._req("/static/app.js")
     self.assertEqual(status, 200)
     self.assertIn("buildKakaoAvailableText", app_js)
+    self.assertIn("yongin_tennis_court_presets_v1", app_js)
+    self.assertIn("saveCurrentAsPreset", app_js)
     self.assertIn("serviceWorker", app_js)
 
     # Alert routes and assets are removed (404).
@@ -811,6 +818,8 @@ class StandaloneServerTest(unittest.TestCase):
     status, mobile_js = self._req("/static/mobile.js")
     self.assertEqual(status, 200)
     self.assertIn("/api/availability", mobile_js)
+    self.assertIn("yongin_tennis_court_presets_v1", mobile_js)
+    self.assertIn("saveCurrentAsPreset", mobile_js)
 
     status, css = self._req("/static/styles.css")
     self.assertEqual(status, 200)

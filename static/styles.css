@@ -583,6 +583,130 @@ body {
   font-size: 14px;
 }
 
+/* Saved Court Presets */
+.court-presets-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.court-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.court-presets-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.court-presets-head .link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.preset-save-form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.preset-save-form .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.preset-save-form .btn.compact {
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.preset-form-msg {
+  margin: 5px 0 0;
+  font-size: 0.74rem;
+  color: var(--err-text);
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.preset-empty-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.preset-chip-group {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.preset-chip-group.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.preset-chip-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 8px 4px 10px;
+  font-family: inherit;
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-chip-group.active .preset-chip-btn {
+  color: var(--primary);
+}
+
+.preset-chip-count {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.preset-chip-group.active .preset-chip-count {
+  color: var(--primary);
+}
+
+.preset-chip-del {
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 7px;
+  font-size: 0.82rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preset-chip-del:hover {
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+}
+
 /* District Tabs & Search */
 .district-tabs {
   display: flex;

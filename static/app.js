@@ -2,6 +2,8 @@
   "use strict";
 
   const STORAGE_COURTS_KEY = "yongin_tennis_selected_courts_v2";
+  const STORAGE_PRESETS_KEY = "yongin_tennis_court_presets_v1";
+  const MAX_COURT_PRESETS = 5;
   const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
   const state = {
@@ -24,6 +26,7 @@
     activeWeekdays: new Set(),
     calendarMonthOffset: 0,
     selectedCourtIds: new Set(),
+    courtPresets: [],
     selectedHours: new Set(), // empty means "all valid hours"
     activeDistrict: "전체",
     searchQuery: "",
@@ -52,6 +55,12 @@
     extraDatePills: document.getElementById("extraDatePills"),
 
     selectedCourtCount: document.getElementById("selectedCourtCount"),
+    btnOpenPresetForm: document.getElementById("btnOpenPresetForm"),
+    presetSaveForm: document.getElementById("presetSaveForm"),
+    presetNameInput: document.getElementById("presetNameInput"),
+    btnCancelPresetForm: document.getElementById("btnCancelPresetForm"),
+    presetFormMsg: document.getElementById("presetFormMsg"),
+    presetChips: document.getElementById("presetChips"),
     districtTabs: document.getElementById("districtTabs"),
     courtSearchInput: document.getElementById("courtSearchInput"),
     btnSelectVisibleCourts: document.getElementById("btnSelectVisibleCourts"),
@@ -165,6 +174,173 @@
     } catch (_) {
       return null;
     }
+  }
+
+  function loadCourtPresets() {
+    try {
+      const raw = localStorage.getItem(STORAGE_PRESETS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (p) =>
+            p &&
+            typeof p.name === "string" &&
+            p.name.trim() &&
+            Array.isArray(p.courtIds)
+        )
+        .slice(0, MAX_COURT_PRESETS)
+        .map((p, idx) => ({
+          id: String(p.id || `preset_${idx}_${Date.now()}`),
+          name: p.name.trim().slice(0, 20),
+          courtIds: Array.from(new Set(p.courtIds.map(String))),
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveCourtPresets() {
+    try {
+      localStorage.setItem(
+        STORAGE_PRESETS_KEY,
+        JSON.stringify(state.courtPresets)
+      );
+    } catch (_) {
+      // Ignore storage errors.
+    }
+  }
+
+  function getValidPresetCourtIds(preset) {
+    const validIds = new Set(state.courts.map((c) => c.resveId));
+    return (preset.courtIds || []).filter((id) => validIds.has(id));
+  }
+
+  function isPresetActive(preset) {
+    const ids = getValidPresetCourtIds(preset);
+    if (!ids.length || ids.length !== state.selectedCourtIds.size) return false;
+    return ids.every((id) => state.selectedCourtIds.has(id));
+  }
+
+  function setPresetFormMsg(msg) {
+    if (!el.presetFormMsg) return;
+    if (msg) {
+      el.presetFormMsg.textContent = msg;
+      el.presetFormMsg.classList.remove("hidden");
+    } else {
+      el.presetFormMsg.textContent = "";
+      el.presetFormMsg.classList.add("hidden");
+    }
+  }
+
+  function closePresetForm() {
+    if (el.presetSaveForm) el.presetSaveForm.classList.add("hidden");
+    if (el.presetNameInput) el.presetNameInput.value = "";
+    setPresetFormMsg("");
+  }
+
+  function renderCourtPresets() {
+    if (!el.presetChips) return;
+    const hasSelection = state.selectedCourtIds.size > 0;
+    if (el.btnOpenPresetForm) {
+      el.btnOpenPresetForm.disabled = !hasSelection;
+      el.btnOpenPresetForm.title = hasSelection
+        ? "현재 선택한 코트 조합을 그룹으로 저장"
+        : "먼저 코트를 1개 이상 선택하세요";
+    }
+    if (!hasSelection && el.presetSaveForm && !el.presetSaveForm.classList.contains("hidden")) {
+      closePresetForm();
+    }
+
+    if (!state.courtPresets.length) {
+      el.presetChips.innerHTML =
+        '<p class="preset-empty-hint">자주 보는 코트를 선택 후 저장해 1클릭으로 전환하세요. (최대 5개)</p>';
+      return;
+    }
+
+    el.presetChips.innerHTML = state.courtPresets
+      .map((preset) => {
+        const count = getValidPresetCourtIds(preset).length;
+        const active = isPresetActive(preset);
+        return `
+          <span class="preset-chip-group ${active ? "active" : ""}">
+            <button
+              type="button"
+              class="preset-chip-btn"
+              data-preset-id="${escapeHtml(preset.id)}"
+              aria-pressed="${active}"
+            >
+              <span>${escapeHtml(preset.name)}</span>
+              <span class="preset-chip-count">${count}</span>
+            </button>
+            <button
+              type="button"
+              class="preset-chip-del"
+              data-delete-preset-id="${escapeHtml(preset.id)}"
+              title="프리셋 삭제"
+              aria-label="${escapeHtml(preset.name)} 프리셋 삭제"
+            >×</button>
+          </span>
+        `;
+      })
+      .join("");
+  }
+
+  function applyCourtPreset(presetId) {
+    const preset = state.courtPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+    const ids = getValidPresetCourtIds(preset);
+    if (!ids.length) return;
+    state.selectedCourtIds = new Set(ids);
+    saveSelectedCourts();
+    renderVenueList();
+    const pairCount = state.selectedDates.size * state.selectedCourtIds.size;
+    if (pairCount > 0 && pairCount <= 180) {
+      runAvailabilityQuery(false);
+    }
+  }
+
+  function deleteCourtPreset(presetId) {
+    state.courtPresets = state.courtPresets.filter((p) => p.id !== presetId);
+    saveCourtPresets();
+    renderCourtPresets();
+  }
+
+  function saveCurrentAsPreset(rawName) {
+    const name = String(rawName || "").trim().slice(0, 20);
+    if (!name) {
+      setPresetFormMsg("그룹 이름을 입력해 주세요.");
+      if (el.presetNameInput) el.presetNameInput.focus();
+      return;
+    }
+    const courtIds = Array.from(state.selectedCourtIds);
+    if (!courtIds.length) {
+      setPresetFormMsg("먼저 코트를 1개 이상 선택해 주세요.");
+      return;
+    }
+    const existingIdx = state.courtPresets.findIndex((p) => p.name === name);
+    if (existingIdx >= 0) {
+      state.courtPresets[existingIdx] = {
+        ...state.courtPresets[existingIdx],
+        courtIds,
+      };
+    } else {
+      if (state.courtPresets.length >= MAX_COURT_PRESETS) {
+        setPresetFormMsg(
+          `최대 ${MAX_COURT_PRESETS}개까지 저장할 수 있습니다. 기존 그룹을 삭제하거나 같은 이름으로 덮어쓰세요.`
+        );
+        return;
+      }
+      state.courtPresets.push({
+        id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        courtIds,
+      });
+    }
+    saveCourtPresets();
+    closePresetForm();
+    renderCourtPresets();
   }
 
   function getCourtById(id) {
@@ -432,6 +608,7 @@
         chk.indeterminate = true;
       });
 
+    renderCourtPresets();
     renderHours();
     renderPairEstimate();
   }
@@ -974,6 +1151,7 @@
       const validIds = new Set(state.courts.map((c) => c.resveId));
       const restored = (saved || []).filter((id) => validIds.has(id));
       state.selectedCourtIds = new Set(restored);
+      state.courtPresets = loadCourtPresets();
     } else {
       // Drop any deleted IDs
       const validIds = new Set(state.courts.map((c) => c.resveId));
@@ -1235,6 +1413,44 @@
       state.selectedDates.delete(btn.getAttribute("data-remove-date"));
       renderCalendar();
     });
+
+    // Saved court presets
+    if (el.btnOpenPresetForm && el.presetSaveForm && el.presetNameInput) {
+      el.btnOpenPresetForm.addEventListener("click", () => {
+        if (!state.selectedCourtIds.size) return;
+        const isHidden = el.presetSaveForm.classList.contains("hidden");
+        if (isHidden) {
+          el.presetSaveForm.classList.remove("hidden");
+          setPresetFormMsg("");
+          el.presetNameInput.focus();
+        } else {
+          closePresetForm();
+        }
+      });
+
+      el.presetSaveForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        saveCurrentAsPreset(el.presetNameInput.value);
+      });
+    }
+
+    if (el.btnCancelPresetForm) {
+      el.btnCancelPresetForm.addEventListener("click", closePresetForm);
+    }
+
+    if (el.presetChips) {
+      el.presetChips.addEventListener("click", (e) => {
+        const delBtn = e.target.closest("[data-delete-preset-id]");
+        if (delBtn) {
+          deleteCourtPreset(delBtn.getAttribute("data-delete-preset-id"));
+          return;
+        }
+        const applyBtn = e.target.closest("[data-preset-id]");
+        if (applyBtn) {
+          applyCourtPreset(applyBtn.getAttribute("data-preset-id"));
+        }
+      });
+    }
 
     // District tabs & search
     el.districtTabs.addEventListener("click", (e) => {

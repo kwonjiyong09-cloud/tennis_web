@@ -172,6 +172,33 @@
             <span id="selectedCourtCount" class="count-chip">0개</span>
           </div>
 
+          <div class="court-presets-box" aria-label="나만의 코트 즐겨찾기 그룹">
+            <div class="court-presets-head">
+              <span class="court-presets-label">⭐ 즐겨찾기 그룹</span>
+              <button
+                type="button"
+                id="btnOpenPresetForm"
+                class="link-btn"
+                disabled
+                title="현재 선택한 코트 조합을 그룹으로 저장"
+              >+ 현재 선택 저장</button>
+            </div>
+            <form id="presetSaveForm" class="preset-save-form hidden">
+              <input
+                id="presetNameInput"
+                type="text"
+                class="text-input compact"
+                maxlength="20"
+                placeholder="그룹 이름 (예: 집 근처, 주말 수지)"
+                autocomplete="off"
+              />
+              <button type="submit" class="btn btn-primary compact">저장</button>
+              <button type="button" id="btnCancelPresetForm" class="btn btn-outline compact">취소</button>
+            </form>
+            <p id="presetFormMsg" class="preset-form-msg hidden"></p>
+            <div id="presetChips" class="preset-chips"></div>
+          </div>
+
           <div id="districtTabs" class="district-tabs" role="tablist" aria-label="자치구 필터"></div>
 
           <div class="search-box">

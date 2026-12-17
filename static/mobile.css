@@ -644,12 +644,30 @@ body {
 }
 
 .m-venue-guide summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 12px 14px;
   font-size: 13px;
   font-weight: 700;
-  color: var(--text);
+  color: var(--avail-fg);
+  background: var(--surface);
   cursor: pointer;
   list-style: none;
+}
+
+.m-venue-guide[open] summary {
+  background: var(--avail-bg);
+}
+
+.m-vg-caret {
+  display: inline-block;
+  transition: transform 0.18s ease;
+}
+
+.m-venue-guide[open] .m-vg-caret {
+  transform: rotate(180deg);
 }
 
 .m-venue-guide summary::-webkit-details-marker {

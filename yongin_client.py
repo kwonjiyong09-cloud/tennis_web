@@ -538,7 +538,7 @@ VENUE_NAVER_MAP_URLS: dict[str, str] = {
     "성복배수지 테니스장": "https://map.naver.com/p/entry/place/1888703478",
     "아르피아 테니스장": "https://map.naver.com/p/entry/place/21000402",
     "수지체육공원 테니스장": "https://map.naver.com/p/entry/place/1384838856",
-    "신봉고가하부 테니스장": "https://map.naver.com/p/entry/place/1790797519",
+    "신봉고가하부 테니스장": "https://map.naver.com/p/entry/bus-station/55004551?c=18.00,0,0,0,dh",
     "배수지공원 다목적구장": "https://map.naver.com/p/entry/place/19300247",
     "기흥 테니스장": "https://naver.me/FiPngmnF",
     "용인시립골드 테니스장": "https://map.naver.com/p/entry/place/1444942973",
@@ -1249,6 +1249,7 @@ class YonginDirectClient:
     courts.sort(
         key=lambda c: (
             district_rank.get(c.district, 9),
+            1 if c.venue_name == "배수지공원 다목적구장" else 0,
             c.venue_name,
             _natural_sort_key(c.court_name),
             int(c.resve_id) if c.resve_id.isdigit() else 999999,

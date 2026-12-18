@@ -734,6 +734,8 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn("data-open-feedback", html)
     self.assertIn("/static/feedback_widget.js", html)
     self.assertIn("https://naver.me/FiPngmnF", html)
+    self.assertIn("https://map.naver.com/p/entry/bus-station/55004551?c=18.00,0,0,0,dh", html)
+    self.assertIn("정확하지 않으니", html)
     self.assertIn("nmap://search?query=", html)
     self.assertIn("https://weather.naver.com/compare/02465106", html)
     self.assertNotIn("vd-resve-link", html)
@@ -755,6 +757,8 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertNotIn("mResetCourts", mobile_html)
     self.assertNotIn("기본(성복)", mobile_html)
     self.assertIn("https://naver.me/FiPngmnF", mobile_html)
+    self.assertIn("https://map.naver.com/p/entry/bus-station/55004551?c=18.00,0,0,0,dh", mobile_html)
+    self.assertIn("부정확", mobile_html)
     self.assertIn("nmap://search?query=", mobile_html)
     self.assertIn("https://weather.naver.com/compare/02465106", mobile_html)
     self.assertNotIn("m-vg-resve", mobile_html)
@@ -861,6 +865,15 @@ class StandaloneServerTest(unittest.TestCase):
     data = json.loads(body)
     self.assertGreaterEqual(len(data["courts"]), 4)
     self.assertGreaterEqual(len(data["venues"]), 2)
+    suji_venues = [v["venueName"] for v in data["venues"] if v["district"] == "수지구"]
+    self.assertEqual(suji_venues[-1], "배수지공원 다목적구장")
+    shinbong = next(
+        v for v in data["venues"] if v["venueName"] == "신봉고가하부 테니스장"
+    )
+    self.assertEqual(
+        shinbong["naverMapUrl"],
+        "https://map.naver.com/p/entry/bus-station/55004551?c=18.00,0,0,0,dh",
+    )
 
     # Trigger discovery
     status, body = self._req(

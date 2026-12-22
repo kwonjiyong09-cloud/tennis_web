@@ -1083,6 +1083,29 @@ class StandaloneServerTest(unittest.TestCase):
       status, _ = raw_get("/", {"User-Agent": ua})
       self.assertEqual(status, 200)
 
+    # Direct visits to legacy *.run.app host permanently redirect (301) to yongintennis.com
+    run_app_host = "yongin-tennis-975243734374.asia-northeast3.run.app"
+    status, hdrs = raw_get("/", {"Host": run_app_host})
+    self.assertEqual(status, 301)
+    self.assertEqual(hdrs.get("Location"), "https://yongintennis.com/")
+
+    status, hdrs = raw_get("/m?view=mobile", {"Host": run_app_host})
+    self.assertEqual(status, 301)
+    self.assertEqual(
+        hdrs.get("Location"), "https://yongintennis.com/m?view=mobile"
+    )
+
+    # Proxied traffic via Cloudflare Worker (X-Forwarded-Host: yongintennis.com) is NOT redirected
+    status, _ = raw_get(
+        "/",
+        {"Host": run_app_host, "X-Forwarded-Host": "yongintennis.com"},
+    )
+    self.assertEqual(status, 200)
+
+    # Cloud Run /api/health probe on *.run.app always returns 200
+    status, _ = raw_get("/api/health", {"Host": run_app_host})
+    self.assertEqual(status, 200)
+
 
 if __name__ == "__main__":
   unittest.main()

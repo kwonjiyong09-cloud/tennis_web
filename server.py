@@ -47,6 +47,9 @@ FEEDBACK_MIN_LENGTH = 3
 FEEDBACK_MAX_LENGTH = 1000
 FEEDBACK_RATE_LIMIT_MAX = 5
 FEEDBACK_RATE_LIMIT_WINDOW_SECONDS = 600.0
+CANONICAL_ORIGIN = os.environ.get(
+    "YONGIN_CANONICAL_ORIGIN", "https://yongintennis.com"
+).strip().rstrip("/")
 VIEW_PREF_COOKIE_NAME = "yongin_view"
 _BOT_UA_RE = re.compile(
     r"bot|crawl|spider|slurp|mediapartners|lighthouse|pagespeed|"
@@ -358,12 +361,18 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
     if not head_only:
       self.wfile.write(data)
 
+  def _get_effective_host(self) -> str:
+    raw = (
+        self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+    ).split(",")[0].strip().lower()
+    return raw.split(":", 1)[0]
+
   def _get_public_origin(self) -> str:
     host = (
         self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
     ).split(",")[0].strip()
     if not host:
-      return "https://yongintennis.com"
+      return CANONICAL_ORIGIN or "https://yongintennis.com"
     proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
     if proto not in ("http", "https"):
       proto = "http" if host.startswith(("localhost", "127.0.0.1")) else "https"
@@ -380,6 +389,18 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
               "source": "publicsports.yongin.go.kr",
               "discovery": self.server.client.get_discovery_status(),
           },
+          head_only=head_only,
+      )
+      return
+
+    if (
+        CANONICAL_ORIGIN
+        and not path.startswith("/api/")
+        and self._get_effective_host().endswith(".run.app")
+    ):
+      self._send_redirect(
+          f"{CANONICAL_ORIGIN}{self.path}",
+          status=HTTPStatus.MOVED_PERMANENTLY,
           head_only=head_only,
       )
       return

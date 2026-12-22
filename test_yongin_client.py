@@ -718,6 +718,9 @@ class StandaloneServerTest(unittest.TestCase):
     self.assertIn(
         'content="gnl5Lbdf0RQuXdFSVI0dOIR7CONCpW8j7825eznTGIc"', html
     )
+    self.assertIn(
+        'content="3f99d4af4fd42fd0781d36c61d46d92bd98e8490"', html
+    )
     self.assertIn('name="description"', html)
     self.assertIn('property="og:title"', html)
     self.assertIn('href="https://yongintennis.com/"', html)

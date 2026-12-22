@@ -363,7 +363,7 @@ class YonginRequestHandler(BaseHTTPRequestHandler):
         self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
     ).split(",")[0].strip()
     if not host:
-      return "https://yongin-tennis-975243734374.asia-northeast3.run.app"
+      return "https://yongintennis.com"
     proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
     if proto not in ("http", "https"):
       proto = "http" if host.startswith(("localhost", "127.0.0.1")) else "https"

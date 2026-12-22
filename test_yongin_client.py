@@ -720,6 +720,8 @@ class StandaloneServerTest(unittest.TestCase):
     )
     self.assertIn('name="description"', html)
     self.assertIn('property="og:title"', html)
+    self.assertIn('href="https://yongintennis.com/"', html)
+    self.assertNotIn("yongin-tennis-975243734374.asia-northeast3.run.app", html)
     self.assertIn("calendarMonthTitle", html)
     self.assertNotIn("customCourtForm", html)
     self.assertNotIn("customDateInput", html)
